@@ -399,7 +399,7 @@ export async function opensReleasePr(target: string, changesets?: boolean): Prom
 	return false
 }
 
-function probeFailureReason(probe: GhResult): string {
+export function probeFailureReason(probe: GhResult): string {
 	if (probe.code === null) return 'gh not installed'
 	if (/not logged|gh auth login|authentication/i.test(probe.stderr)) return 'gh not authenticated'
 	return 'not a GitHub repo or gh unavailable'

@@ -40,6 +40,7 @@ import {
 import { setWriteRoot } from '../../base/safe-fs.js'
 import { checkRepositorySecrets, SECRETS_CHECK } from '../../base/secrets.js'
 import { checkMilestones, MILESTONES_CHECK } from '../../base/milestones.js'
+import { checkRepoMetadata, REPO_METADATA_CHECK } from '../../base/repo-metadata.js'
 import { checkGitIdentity, checkGitIdentityHistory } from '../../base/git-identity.js'
 import { checkCopiedAssets } from '../utils/copied-assets.js'
 import {
@@ -161,6 +162,12 @@ const REMOTE_CHECKS = {
 	secrets: { remote: true, names: [SECRETS_CHECK], run: (dir) => checkRepositorySecrets(dir) },
 	// Milestone hygiene (#397) — same seam, same self-skip.
 	milestones: { remote: true, names: [MILESTONES_CHECK], run: (dir) => checkMilestones(dir) },
+	// Description + topics (#1057): read-only, self-skips without gh or a GitHub remote.
+	repoMetadata: {
+		remote: true,
+		names: [REPO_METADATA_CHECK],
+		run: (dir) => checkRepoMetadata(dir),
+	},
 } satisfies Record<string, RemoteCheck>
 
 async function runRemote(
