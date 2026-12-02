@@ -573,6 +573,63 @@ export async function checkReusableWorkflowPins(dir: string): Promise<CheckResul
 	}
 }
 
+export const DOCS_CHECK = 'Docs check'
+
+/**
+ * A PR docs-drift gate is wired up (#1060): a job calls `docs-check.yml`, or
+ * `js-ci.yml` with `docs-check: true`. Offline, reads workflow files only.
+ * `optional-missing` rather than drift while repos adopt it; a caller whose
+ * `pull_request.types` lacks `labeled` is flagged because the `no-docs-needed`
+ * label would never re-run the check.
+ */
+export async function checkDocsCheck(dir: string): Promise<CheckResult> {
+	const hasDocs =
+		(await fs.pathExists(path.join(dir, 'README.md'))) ||
+		(await fs.pathExists(path.join(dir, 'docs'))) ||
+		(await fs.pathExists(path.join(dir, 'apps', 'docs')))
+	if (!hasDocs) {
+		return {
+			check: DOCS_CHECK,
+			status: 'ok',
+			detail: 'not applicable — no README or docs directory',
+		}
+	}
+	const workflowsDir = path.join(dir, '.github', 'workflows')
+	let files: string[] = []
+	try {
+		files = (await fs.readdir(workflowsDir)).filter((f) => /\.ya?ml$/.test(f)).sort()
+	} catch {
+		// No workflows: nothing wires the check.
+	}
+	for (const f of files) {
+		const content = (await fs.readFile(path.join(workflowsDir, f), 'utf-8'))
+			.split('\n')
+			.filter((l) => !l.trimStart().startsWith('#'))
+			.join('\n')
+		const standalone =
+			/uses:\s*['"]?rtorcato\/repo-tooling\/\.github\/workflows\/docs-check\.yml/i.test(content)
+		const viaJsCi =
+			/uses:\s*['"]?rtorcato\/repo-tooling\/\.github\/workflows\/js-ci\.yml/i.test(content) &&
+			/^\s*docs-check:\s*['"]?true['"]?\s*$/m.test(content)
+		if (!standalone && !viaJsCi) continue
+		if (!/\blabeled\b/.test(content)) {
+			return {
+				check: DOCS_CHECK,
+				status: 'optional-missing',
+				detail: `${f} runs the docs check but its pull_request types lack \`labeled\``,
+				hint: 'Add `labeled, unlabeled, edited` to `on.pull_request.types` so adding the no-docs-needed label (or its reason) re-runs the check',
+			}
+		}
+		return { check: DOCS_CHECK, status: 'ok', detail: `${f} runs the PR docs check` }
+	}
+	return {
+		check: DOCS_CHECK,
+		status: 'optional-missing',
+		detail: 'no PR docs check (a feature, export, CLI or skill change can merge without docs)',
+		hint: 'Call rtorcato/repo-tooling/.github/workflows/docs-check.yml@<full sha> from a PR job, or set `docs-check: true` on js-ci.yml, and add the job to your `ci` gate',
+	}
+}
+
 export async function checkAiSetup(dir: string): Promise<CheckResult> {
 	// Consider AI setup present if one of the block-managed files carries the
 	// agent block or the Claude skill is installed — the markers `fix ai` writes.
