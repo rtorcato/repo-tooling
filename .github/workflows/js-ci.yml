@@ -65,6 +65,18 @@ on:
         description: 'On a PR, require a changeset when published source changed'
         type: boolean
         default: false
+      docs-check:
+        description: 'On a PR, flag a feature, export, CLI or skill change that touches no docs'
+        type: boolean
+        default: false
+      docs-check-mode:
+        description: 'warn annotates and never fails; enforce fails the check'
+        type: string
+        default: warn
+      cli-version:
+        description: 'Version of @rtorcato/repo-tooling whose docs-check runs (semver or latest)'
+        type: string
+        default: latest
 
 # Least privilege: nothing here writes. A caller cannot grant more than it holds.
 permissions:
@@ -201,6 +213,49 @@ jobs:
           fi
           echo "::error::This PR changes published source but adds no changeset. Run 'pnpm changeset' and commit the file, or 'pnpm changeset --empty' if it releases nothing."
           exit 1
+
+  docs-check:
+    if: ${{ inputs.docs-check && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📦 Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: 📦 Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - name: 📚 Check that docs changed with the code
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          PR_HEAD_REF: ${{ github.head_ref }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          DOCS_CHECK_BASE: ${{ github.event.pull_request.base.sha }}
+          DOCS_CHECK_HEAD: ${{ github.event.pull_request.head.sha }}
+          DOCS_CHECK_MODE: ${{ inputs.docs-check-mode }}
+          CLI_VERSION: ${{ inputs.cli-version }}
+        run: |
+          if ! [[ "$CLI_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$|^latest$ ]]; then
+            echo "::error::refusing CLI version '$CLI_VERSION'"
+            exit 1
+          fi
+          # Run from outside the workspace so npx fetches the requested CLI
+          # instead of a same-named dependency of the audited repo.
+          target="$GITHUB_WORKSPACE"
+          cd "$RUNNER_TEMP"
+          if ! npx --yes "@rtorcato/repo-tooling@$CLI_VERSION" docs-check --directory "$target"; then
+            # Warn mode never blocks a PR, not even on a CLI too old to know the command.
+            if [ "$DOCS_CHECK_MODE" = "warn" ]; then
+              echo "::warning::docs-check did not run cleanly (CLI $CLI_VERSION)"
+              exit 0
+            fi
+            exit 1
+          fi
 
   typecheck:
     needs: dependencies

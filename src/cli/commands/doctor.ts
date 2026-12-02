@@ -63,6 +63,7 @@ import {
 	checkCodeQL,
 	checkCommunityHealth,
 	checkDependabot,
+	checkDocsCheck,
 	checkEditorConfig,
 	checkFile,
 	checkGitHooks,
@@ -522,6 +523,8 @@ async function runBaseChecks(
 	results.push(await checkCodeQL(root, opts.codeqlLanguages))
 	// #1038: a reusable-workflow caller pins a SHA, never a branch or tag.
 	results.push(await checkReusableWorkflowPins(root))
+	// #1060: a PR gate for docs drift; optional while repos adopt it.
+	results.push(await checkDocsCheck(root))
 	for (const spec of Object.values(REMOTE_CHECKS)) {
 		results.push(...(await runRemote(spec, root, lock, opts.offline)))
 	}

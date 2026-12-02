@@ -34,6 +34,7 @@ const sidebars: SidebarsConfig = {
 				'guides/releasing',
 				'guides/public-repo-issue-safety',
 				'guides/docs-site',
+				'guides/docs-check',
 				'guides/brand-assets',
 			],
 		},

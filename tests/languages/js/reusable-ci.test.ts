@@ -41,6 +41,7 @@ describe('reusable JS CI workflow (#1037)', () => {
 			'lint',
 			'commitlint',
 			'changeset',
+			'docs-check',
 			'typecheck',
 			'test',
 			'build',

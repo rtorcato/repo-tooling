@@ -27,6 +27,8 @@ npx @rtorcato/repo-tooling fix --yes --json              # apply every fixable f
 npx @rtorcato/repo-tooling doctor --json                 # confirm clean
 ```
 
+`docs-check --base origin/main --title "<PR title>"` runs the PR docs-drift check locally before you push: a `feat:`/breaking change, new export, CLI option or skill file needs a docs change (`apps/docs/**`, `docs/**`, `README.md`, `SKILL.md`) or the `no-docs-needed` label plus a `No docs needed: <reason>` body line.
+
 `doctor` returns `{ directory, results: [{ check, status, detail, hint? }] }`.
 Status is one of:
 - `ok` — configured correctly, nothing to do.

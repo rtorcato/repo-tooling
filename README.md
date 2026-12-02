@@ -76,6 +76,7 @@ Just want one config file? `npx @rtorcato/repo-tooling copy biome` (or
 | `list` | List every `fix` target, from the same registry as `fix --list` (`--json` for machine output). | `npx @rtorcato/repo-tooling list` |
 | `copy <config>` | Copy a single config file into the current project. | `npx @rtorcato/repo-tooling copy biome` |
 | `doctor` | Diagnose an existing project for missing or drifted tooling. | `npx @rtorcato/repo-tooling doctor` |
+| `docs-check` | Fail a PR that adds a feature, export, CLI option or skill without touching the docs (`--mode warn\|enforce`). | `npx @rtorcato/repo-tooling docs-check --base origin/main` |
 | `fix [target]` | Apply scaffolders for what `doctor` flagged (`--yes`, `--dry-run`, `--diff`). | `npx @rtorcato/repo-tooling fix` |
 
 Every command takes `-d, --directory <path>`; run any with `--help` for its full flags.
