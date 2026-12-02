@@ -4,6 +4,7 @@ import chalk from 'chalk'
 import { Command } from 'commander'
 import { gitRoot } from '../base/github-settings.js'
 import { setWriteRoot } from '../base/safe-fs.js'
+import { docsCheckCommand } from './commands/docs-check.js'
 import { doctorCommand } from './commands/doctor.js'
 import { fixCommand, printFixTargets } from './commands/fix.js'
 import { setupProject } from './commands/setup.js'
@@ -102,6 +103,26 @@ program
 		"Write the repo's live GitHub settings into rules.github in .repo-tooling.json, then exit (runs no checks; read via `gh`)"
 	)
 	.action(doctorCommand)
+
+program
+	.command('docs-check')
+	.description(
+		'📚 Fail a PR that adds a feature, export, CLI option or skill without touching the docs'
+	)
+	.option('-d, --directory <path>', 'Repo to check', process.cwd())
+	.option('--base <ref>', 'Base ref the PR merges into (or DOCS_CHECK_BASE)')
+	.option('--head <ref>', 'Head ref (default HEAD)')
+	.option('--title <text>', 'PR title (or PR_TITLE)')
+	.option('--body <text>', 'PR body (or PR_BODY)')
+	.option('--labels <a,b>', 'Comma-separated PR labels (or PR_LABELS)')
+	.option('--head-ref <name>', 'PR head branch (or PR_HEAD_REF)')
+	.option('--author <login>', 'PR author (or PR_AUTHOR)')
+	.option(
+		'--mode <mode>',
+		'`warn` annotates and exits 0; `enforce` fails the check (default warn, or DOCS_CHECK_MODE)'
+	)
+	.option('--json', 'Emit machine-readable JSON output')
+	.action(docsCheckCommand)
 
 program
 	.command('fix [target]')
