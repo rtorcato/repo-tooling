@@ -98,11 +98,23 @@ Some checks read live GitHub state over `gh`: branch protection, merge and secur
 | CI / supply chain | `GitHub Actions`, `Release token` (semantic-release needs `RELEASE_TOKEN`, with `GITHUB_TOKEN` as fallback), `npm OIDC publish`, `npm trusted publisher`, Dependabot, CodeQL, `Reusable workflow pins`, `GitLab CI` |
 | Build / docs | TypeDoc, `size-limit`, `Tree-shake check` |
 | Ecosystem | Bun runtime, Turborepo / Nx, Tailwind / PostCSS |
-| GitHub (live, over `gh`) | `Branch protection`, `Merge settings`, `Workflow permissions`, `Code-scanning gate`, `Security updates`, `Release gate`, `Release environment`, `Release secrets`, `Release reviewers`, `Repository secrets`, `Milestones` |
+| GitHub (live, over `gh`) | `Branch protection`, `Merge settings`, `Workflow permissions`, `Code-scanning gate`, `Security updates`, `Release gate`, `Release environment`, `Release secrets`, `Release reviewers`, `Repository secrets`, `Milestones`, `Repository metadata` |
 
 ### Reusable workflow pins
 
 **Reusable workflow pins** fails when a workflow calls one of repo-tooling's reusable workflows (`uses: rtorcato/repo-tooling/.github/workflows/...`) with anything but a full 40-character commit SHA. A branch such as `@main`, a tag or a short SHA can move or be rejected, and a moved ref would run one repo-tooling change in every consumer's CI. Pin the SHA with a `# vX.Y.Z` comment so Dependabot keeps it current. A repo that calls no reusable workflow is `ok`, reported as *not applicable*. There is no fixer: pick the release you trust and paste its SHA.
+
+### Repository metadata
+
+**Repository metadata** reads the repo's GitHub description and topics over `gh`, since a new repo ships without either unless someone remembers:
+
+- no description → drift (fails the run)
+- no topics → drift (fails the run)
+- fewer than 3 topics → `optional-missing`, a warning that never fails the run
+
+The hint is the exact `gh repo edit <owner/repo> --description "…" --add-topic a,b,c` command for whatever is missing. doctor never edits repo metadata itself, and `fix` has no target for it.
+
+The check is skipped, with the reason, when there's no GitHub remote, `gh` isn't installed or authenticated, the call fails, or doctor runs with `--offline`. It never breaks doctor offline or in CI without a token.
 
 ### Release gate
 

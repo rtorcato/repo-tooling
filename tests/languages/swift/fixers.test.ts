@@ -84,6 +84,8 @@ describe('swift fixers', () => {
 			// #1043: who may approve a release is a human call, so no fixer edits it.
 			'Release reviewers',
 			'Repository secrets',
+			// #1057: description and topics are the owner's words, so doctor only prints the gh command.
+			'Repository metadata',
 			'README badges',
 			'Package.swift',
 			'Swift targets',
