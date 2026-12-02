@@ -1,5 +1,12 @@
 # @rtorcato/repo-tooling
 
+## 6.7.0
+
+### Minor Changes
+
+- 015014c: New `docs-check` command (#1060): flags a PR that adds a feature, public export, CLI option or skill file without touching the docs (`apps/docs/**`, `docs/**`, `README.md`, `SKILL.md`) or carrying the `no-docs-needed` label plus a `No docs needed: <reason>` body line. A breaking `fix!:` counts, and a repo with generated API docs (`docsCheck.generatedApi` in `.repo-tooling.json`) only gets a warning on export changes. Warn-only by default (`--mode enforce` fails). Also adds a `docs-check` input and `docs-check-mode`/`cli-version` inputs to the reusable `js-ci.yml`, a standalone `docs-check.yml`, and a `Docs check` item in `doctor` (`optional-missing` until adopted).
+- 97bcb68: `doctor` checks the repo's GitHub description and topics (#1057). No description or no topics is drift; fewer than 3 topics is a warning. The hint gives the exact `gh repo edit` command, and the check skips cleanly with no GitHub remote, no `gh`, no auth or `--offline`.
+
 ## 6.6.0
 
 ### Minor Changes
