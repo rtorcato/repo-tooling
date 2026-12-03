@@ -2,10 +2,12 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import fs from 'fs-extra'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { checkDocsCheck } from '../../src/base/checks.js'
+import { docsCheckCommand } from '../../src/cli/commands/docs-check.js'
 import {
 	type DocsCheckInput,
+	assertRefResolves,
 	cliDeclarations,
 	collectChanges,
 	evaluateDocsCheck,
@@ -212,5 +214,52 @@ describe('docs-check workflow and doctor check', () => {
 		const r = await checkDocsCheck(d)
 		expect(r.status).toBe('optional-missing')
 		expect(r.detail).toMatch(/labeled/)
+	})
+})
+
+describe('docs-check unresolvable base (#1062)', () => {
+	const init = async () => {
+		const dir = newTmpDir()
+		const git = (...a: string[]) =>
+			execFileSync('git', a, {
+				cwd: dir,
+				env: {
+					PATH: process.env.PATH ?? '',
+					HOME: dir,
+					GIT_CONFIG_GLOBAL: '/dev/null',
+					GIT_CONFIG_SYSTEM: '/dev/null',
+				},
+			})
+		git('init', '-q', '-b', 'main')
+		git('config', 'user.email', 't@t.t')
+		git('config', 'user.name', 't')
+		git('config', 'commit.gpgsign', 'false')
+		await fs.outputFile(join(dir, 'a.txt'), 'a\n')
+		git('add', '.')
+		git('commit', '-qm', 'base')
+		return dir
+	}
+
+	it('assertRefResolves accepts HEAD and rejects a missing ref', async () => {
+		const dir = await init()
+		await expect(assertRefResolves(dir, 'HEAD', '--head')).resolves.toBeUndefined()
+		await expect(assertRefResolves(dir, 'master', '--base')).rejects.toThrow(/--base "master"/)
+	})
+
+	it('exits non-zero under enforce and zero under warn', async () => {
+		const dir = await init()
+		const prev = process.exitCode
+		const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+		try {
+			process.exitCode = 0
+			await docsCheckCommand({ directory: dir, base: 'master', mode: 'enforce' })
+			expect(process.exitCode).toBe(1)
+			process.exitCode = 0
+			await docsCheckCommand({ directory: dir, base: 'master', mode: 'warn' })
+			expect(process.exitCode).toBe(0)
+		} finally {
+			quiet.mockRestore()
+			process.exitCode = prev
+		}
 	})
 })

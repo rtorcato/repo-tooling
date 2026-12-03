@@ -1,5 +1,6 @@
 import chalk from 'chalk'
 import {
+	assertRefResolves,
 	collectChanges,
 	type DocsCheckMode,
 	type DocsCheckResult,
@@ -42,6 +43,22 @@ export async function docsCheckCommand(options: DocsCheckOptions): Promise<void>
 		return
 	}
 	let result: DocsCheckResult
+	try {
+		await assertRefResolves(options.directory, base, '--base')
+		await assertRefResolves(options.directory, head, '--head')
+	} catch (error) {
+		// An unresolvable ref means the check never ran: fail closed under enforce.
+		const message = (error as Error).message
+		if (mode === 'enforce') {
+			console.error(chalk.red(`docs-check: ${message}`))
+			process.exitCode = 1
+		} else {
+			console.error(chalk.yellow(`docs-check: ${message}`))
+			if (process.env.GITHUB_ACTIONS === 'true')
+				console.log(`::warning title=Docs check::${message}`)
+		}
+		return
+	}
 	try {
 		const changes = await collectChanges(options.directory, base, head)
 		result = evaluateDocsCheck({

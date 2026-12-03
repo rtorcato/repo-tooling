@@ -133,6 +133,20 @@ async function git(cwd: string, args: string[]): Promise<string> {
 	return stdout
 }
 
+/**
+ * Verify `ref` resolves to a commit in `dir` (#1062). Throws a clear error
+ * otherwise, so a wrong `--base` cannot be mistaken for "nothing changed".
+ */
+export async function assertRefResolves(dir: string, ref: string, flag: string): Promise<void> {
+	try {
+		await git(dir, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])
+	} catch {
+		throw new Error(
+			`${flag} "${ref}" does not resolve to a commit (is it fetched? try fetch-depth: 0)`
+		)
+	}
+}
+
 async function showAt(cwd: string, ref: string, file: string): Promise<string | null> {
 	try {
 		return await git(cwd, ['show', `${ref}:${file}`])
