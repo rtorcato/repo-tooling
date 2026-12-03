@@ -6,7 +6,11 @@
 	"keywords": [
 		"tooling",
 		"typescript",
-		"eslint"
+		"eslint",
+		"claude-code",
+		"claude-code-plugin",
+		"claude-skills",
+		"agent-skills"
 	],
 	"author": "Richard Torcato",
 	"packageManager": "pnpm@11.1.3",
