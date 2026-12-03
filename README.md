@@ -33,6 +33,19 @@ Most tooling libraries give you one piece — just TypeScript configs, or just a
 > workflows, workspace files, and scripts. repo-tooling targets pnpm only for
 > now — npm, yarn, and Bun aren't generated.
 
+## Install the AI skills
+
+repo-tooling ships two agent skills (`repo-tooling` and `npm-publish`). Install them either way:
+
+```bash
+# Claude Code plugin marketplace
+/plugin marketplace add rtorcato/repo-tooling
+/plugin install repo-tooling@repo-tooling
+
+# Any agent that supports skills (skills.sh)
+npx skills add https://github.com/rtorcato/repo-tooling
+```
+
 ## Start a new project
 
 ```bash
