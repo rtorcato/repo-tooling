@@ -1,6 +1,8 @@
+/* biome-ignore-all lint/complexity/noImportantStyles: overriding Infima's own specificity */
+/* biome-ignore-all lint/style/noDescendingSpecificity: component overrides are grouped by component */
 /**
- * Shared @rtorcato Docusaurus component theme (shipped by @rtorcato/repo-tooling —
- * copy via `repo-tooling copy docusaurus-theme`).
+ * Shared @rtorcato Docusaurus component theme (shipped by @rtorcato/shared-docs —
+ * written by `shared-docs init`).
  *
  * The accent-agnostic component-override sheet every sibling docs site shares:
  * navbar, doc cards, sidebar, TOC, pagination, footer, code blocks, markdown
@@ -13,7 +15,7 @@
  *   @import "./_jt-tokens.css";   // shared design tokens
  *   @import "./theme.css";        // this file — shared component styling
  *   :root            { --ifm-color-primary: #YOURHEX; --jt-accent: #YOURHEX; ... }
- *   [data-theme=dark]{ --ifm-color-primary: #YOURHEX; --jt-accent: #YOURHEX; ... }
+ *   html[data-theme=dark]{ --ifm-color-primary: #YOURHEX; --jt-accent: #YOURHEX; ... }
  *   ::selection      { background: rgba(R, G, B, 0.24); }  // accent — keep local
  *
  * The single-flat mobile drawer (the `.navbar-sidebar__items` transform lock +
@@ -82,6 +84,9 @@ body,
 .theme-doc-sidebar-container > div:first-child {
 	height: 100%;
 	overflow-y: auto;
+	/* Guard: a wide custom row must never add a horizontal scrollbar. The
+	   .menu's 12px side padding keeps focus rings inside the clipped box. */
+	overflow-x: hidden;
 	overscroll-behavior: contain;
 }
 
@@ -94,6 +99,44 @@ body,
 .menu__list .menu__list {
 	padding-left: 8px;
 }
+/* Opt-in section header: set `className: 'jt-sidebar-section'` on a top-level
+   category in sidebars.ts. Non-collapsible label, hairline divider above
+   (none on the first section), flat child links. No effect until a site adds it. */
+.menu__list-item.jt-sidebar-section {
+	margin-top: 16px;
+	padding-top: 12px;
+	border-top: 1px solid var(--jt-border);
+}
+.menu__list-item.jt-sidebar-section:first-child {
+	margin-top: 0;
+	padding-top: 0;
+	border-top: 0;
+}
+.jt-sidebar-section > .menu__list-item-collapsible {
+	pointer-events: none;
+	cursor: default;
+}
+.jt-sidebar-section > .menu__list-item-collapsible:hover {
+	background: transparent;
+}
+.jt-sidebar-section > .menu__list-item-collapsible .menu__link {
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--jt-muted);
+	background: transparent;
+}
+.jt-sidebar-section > .menu__list-item-collapsible .menu__caret {
+	display: none;
+}
+.jt-sidebar-section > .menu__list {
+	padding-left: 0;
+	display: block;
+	height: auto;
+	overflow: visible;
+}
+
 .menu__link {
 	border-radius: 8px;
 	color: var(--jt-muted);
@@ -327,7 +370,7 @@ article table td:nth-child(3) code {
 	border-color: var(--ifm-color-primary-light);
 	color: var(--jt-on-accent);
 }
-.button--secondary {
+.button.button--secondary {
 	background: transparent;
 	border-color: var(--jt-border2);
 	color: var(--jt-heading);
@@ -339,18 +382,18 @@ article table td:nth-child(3) code {
    slate. These explicit overrides force the navy palette even
    if a default loads after this file.
    ============================================================ */
-[data-theme="dark"] {
+html[data-theme="dark"] {
 	--ifm-background-color: #0a0e16;
 	--ifm-background-surface-color: #111824;
 	--ifm-navbar-background-color: #0a0e16;
 	--ifm-footer-background-color: #0b101a;
 }
-[data-theme="dark"],
-[data-theme="dark"] body,
-[data-theme="dark"] #__docusaurus,
-[data-theme="dark"] .main-wrapper,
-[data-theme="dark"] .navbar,
-[data-theme="dark"] main {
+html[data-theme="dark"],
+html[data-theme="dark"] body,
+html[data-theme="dark"] #__docusaurus,
+html[data-theme="dark"] .main-wrapper,
+html[data-theme="dark"] .navbar,
+html[data-theme="dark"] main {
 	background-color: #0a0e16;
 }
 /* Footer follows the theme: soft grey panel in light mode, page-matching navy
