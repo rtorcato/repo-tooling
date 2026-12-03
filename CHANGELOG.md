@@ -1,5 +1,11 @@
 # @rtorcato/repo-tooling
 
+## 6.7.1
+
+### Patch Changes
+
+- 4643b0e: `docs-check` no longer fails open on an unresolvable `--base`/`--head` ref (#1062): it prints a clear error and exits 1 under `--mode enforce` (a warning under `warn`), instead of exiting 0.
+
 ## 6.7.0
 
 ### Minor Changes
