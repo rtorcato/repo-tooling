@@ -1,5 +1,11 @@
 # @rtorcato/repo-tooling
 
+## 6.7.2
+
+### Patch Changes
+
+- 7470e44: Add `claude-code`, `claude-code-plugin`, `claude-skills` and `agent-skills` npm keywords and a README section with the plugin-marketplace and `npx skills add` install paths.
+
 ## 6.7.1
 
 ### Patch Changes
