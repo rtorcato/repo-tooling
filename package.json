@@ -451,12 +451,11 @@
 			},
 			"apps/docs": {
 				"entry": [
+					"sidebars.ts",
 					"src/theme/**/*.{ts,tsx}"
 				],
 				"ignoreDependencies": [
-					"@easyops-cn/docusaurus-search-local",
-					"@rtorcato/docusaurus-plugin-shared-docs",
-					"@easyops-cn/docusaurus-plugin-docusaurus-search-local"
+					"@easyops-cn/docusaurus-search-local"
 				]
 			}
 		}

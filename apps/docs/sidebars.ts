@@ -1,16 +1,22 @@
 import type { SidebarsConfig } from '@docusaurus/plugin-content-docs'
 
+// Top-level categories render as uppercase section labels (`jt-sidebar-section`,
+// from shared-docs' theme.css).
 const sidebars: SidebarsConfig = {
 	docs: [
 		{
 			type: 'category',
 			label: 'Start here',
+			className: 'jt-sidebar-section',
+			collapsible: false,
 			collapsed: false,
 			items: ['index', 'guides/supported-stack', 'guides/getting-started'],
 		},
 		{
 			type: 'category',
 			label: 'Guides',
+			className: 'jt-sidebar-section',
+			collapsible: false,
 			collapsed: false,
 			// Landing page at /docs/guides (the nav "Guides" link) — lists every
 			// guide as a card so the menu link lands on an index, not the first page.
@@ -40,13 +46,15 @@ const sidebars: SidebarsConfig = {
 		},
 		{
 			type: 'category',
-			label: 'Configuration Reference',
+			label: 'Reference',
+			className: 'jt-sidebar-section',
+			collapsible: false,
 			collapsed: false,
 			// Landing page at /docs/reference (the nav "Reference" link) — lists
 			// every tool config as a card instead of jumping straight to Biome.
 			link: {
 				type: 'generated-index',
-				title: 'Configuration Reference',
+				title: 'Reference',
 				description: 'The base config for each tool repo-tooling ships. Pick a tool below.',
 				slug: '/reference',
 			},
@@ -82,7 +90,10 @@ const sidebars: SidebarsConfig = {
 		},
 		{
 			type: 'category',
-			label: 'Releases',
+			label: 'Project',
+			className: 'jt-sidebar-section',
+			collapsible: false,
+			collapsed: false,
 			items: ['changelog'],
 		},
 	],

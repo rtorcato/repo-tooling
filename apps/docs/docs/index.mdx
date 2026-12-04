@@ -1,0 +1,87 @@
+---
+title: repo-tooling
+description: JavaScript and TypeScript tooling for Node.js, React, Next.js, and Vitest.
+sidebar_position: 0
+---
+
+import SitePills from '@site/src/components/SitePills'
+import FeatureGrid, { FeatureCard } from '@rtorcato/shared-docs/components/FeatureGrid'
+import NextSteps from '@rtorcato/shared-docs/components/NextSteps'
+
+# repo-tooling
+
+One package. Full dev toolchain. TypeScript, linting, testing, commits, releases — wired together and validated against each other.
+
+<SitePills />
+
+:::info Supported stack
+**Supported:** pnpm, Biome, Vitest, tsup, Changesets, GitHub Actions, and the trunk and staged flows. Swift, Python and Perl are **partial**. Everything else is **unsupported**: usable through `rules.exceptions`, with no guarantees. See the [supported stack](./guides/supported-stack.md).
+:::
+
+## Why this exists
+
+Most tooling libraries give you one piece — just TypeScript configs, or just an ESLint preset. **repo-tooling** covers the entire lifecycle: TypeScript, Biome/ESLint, Vitest/Jest, Commitlint, Husky, Semantic Release, GitHub Actions CI, and supply-chain security (Dependabot + CodeQL) — all wired together and validated against each other.
+
+The interactive `setup` wizard scaffolds all of it in one shot for a new project, `doctor` checks an existing project for drift, and `fix` applies the missing pieces incrementally without overwriting your work.
+
+## Quick install
+
+```bash title="Terminal"
+npx @rtorcato/repo-tooling setup
+```
+
+## What's included
+
+<FeatureGrid>
+  <FeatureCard icon="code" title="TypeScript">
+    Base configs for library, React, Next.js, Node, and Express projects.
+  </FeatureCard>
+  <FeatureCard icon="check" title="Biome & ESLint">
+    Opinionated linting and formatting presets. Biome recommended for new projects.
+  </FeatureCard>
+  <FeatureCard icon="zap" title="Vitest & Jest">
+    Testing framework configs and Jest presets for browser and Node environments.
+  </FeatureCard>
+  <FeatureCard icon="lock" title="Commitlint & Husky">
+    Conventional commit enforcement with git hooks pre-wired.
+  </FeatureCard>
+  <FeatureCard icon="package" title="Semantic Release">
+    Automated versioning, changelog, and npm publishing pipelines.
+  </FeatureCard>
+  <FeatureCard icon="shield" title="Supply-chain security">
+    Dependabot for weekly dep updates and CodeQL for security scanning, scaffolded as opt-in workflows.
+  </FeatureCard>
+  <FeatureCard icon="terminal" title="CLI">
+    `setup` wizard for new projects, `doctor` drift checker, `fix` for incremental upgrades, and `copy` for individual files.
+  </FeatureCard>
+</FeatureGrid>
+
+## Use with Claude Code
+
+This repo is a self-hosted Claude Code marketplace. Install the plugin to get two
+skills — `repo-tooling` (adopt/audit the presets via the CLI) and `npm-publish`
+(never hand-cut a release):
+
+```
+/plugin marketplace add rtorcato/repo-tooling
+/plugin install repo-tooling@repo-tooling
+```
+
+## Use with other AI tools
+
+[`AGENTS.md`](https://github.com/rtorcato/repo-tooling/blob/main/AGENTS.md) carries the
+same guidance in the cross-tool convention Cursor, Copilot, and Codex read, and ships
+in the npm tarball. See [For AI agents](./guides/for-ai-agents.md) for the
+non-interactive CLI contract.
+
+## Next steps
+
+<NextSteps
+  items={[
+    { to: '/docs/guides/supported-stack', title: 'Supported stack', description: 'What is supported, partial and unsupported.', icon: 'layers' },
+    { to: '/docs/guides/getting-started', title: 'Get started', description: 'Install and scaffold a project.', icon: 'package' },
+    { to: '/docs/guides/cli', title: 'CLI reference', description: 'Every command and flag.', icon: 'terminal' },
+    { to: '/docs/guides/for-ai-agents', title: 'For AI agents', description: 'Non-interactive usage from automated agents and CI bots.', icon: 'plug' },
+    { to: '/docs/guides/library-style', title: 'Library style guide', description: 'JSDoc shape and type-test conventions for TypeScript libraries.', icon: 'book' },
+  ]}
+/>
