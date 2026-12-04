@@ -4,14 +4,13 @@
  * Green accent (#10b981 light / #34d399 dark) over the shared @rtorcato base.
  * This file owns only the per-project bits — the accent/surface token block,
  * the accent `::selection`, and the repo-namespaced mobile-drawer swizzle CSS —
- * then @imports the shared, accent-agnostic component sheet
- * (tooling/docusaurus/theme.css, refresh with `repo-tooling copy docusaurus-theme`).
+ * then @imports the shared base: _jt-tokens.css (Geist fonts + token defaults) and
+ * the accent-agnostic component sheet theme.css, both from @rtorcato/shared-docs
+ * (refresh with `shared-docs init --update`).
  */
 
-/* ---------- Fonts ---------- */
-@import url("https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap");
-
-/* ---------- Shared component theme (navbar, cards, sidebar, footer, tables…) ---------- */
+/* ---------- Shared tokens + component theme (navbar, cards, sidebar, footer, tables…) ---------- */
+@import "./_jt-tokens.css";
 @import "./theme.css";
 
 /* ---------- Light (default) ---------- */
@@ -23,11 +22,6 @@
 	--ifm-color-primary-light: #1bd397;
 	--ifm-color-primary-lighter: #28d99e;
 	--ifm-color-primary-lightest: #4ce0af;
-
-	--ifm-font-family-base: "Geist", system-ui, -apple-system, sans-serif;
-	--ifm-font-family-monospace: "Geist Mono", ui-monospace, SFMono-Regular, monospace;
-	--ifm-heading-font-weight: 800;
-	--ifm-code-font-size: 92%;
 
 	--ifm-background-color: #ffffff;
 	--ifm-background-surface-color: #ffffff;

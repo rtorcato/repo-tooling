@@ -1,6 +1,14 @@
 import type * as Preset from '@docusaurus/preset-classic'
+import { readFileSync } from 'node:fs'
 import type { Config } from '@docusaurus/types'
-import { footerCopyright, GITHUB_PROFILE, projectFamilyItems } from '@rtorcato/shared-docs'
+import {
+	footerAbout,
+	footerCopyright,
+	GITHUB_PROFILE,
+	projectFamilyItems,
+	versionChip,
+} from '@rtorcato/shared-docs'
+import { fetchMonthlyDownloads } from '@rtorcato/shared-docs/npm'
 import { themes as prismThemes } from 'prism-react-renderer'
 
 // The @rtorcato open-source family, from the shared single source of truth
@@ -9,17 +17,38 @@ import { themes as prismThemes } from 'prism-react-renderer'
 // sibling site cross-links to the rest.
 const PROJECT_FAMILY = projectFamilyItems()
 
-const config: Config = {
+// The published package (the repo root), for the navbar chip and the intro's meta pills.
+const PACKAGE = JSON.parse(
+	readFileSync(new URL('../../package.json', import.meta.url), 'utf8')
+) as {
+	version: string
+	dependencies?: Record<string, string>
+}
+
+// The html-valued helpers (version chip, footer about) bypass Docusaurus's link
+// rewriting, so they need the base URL spelled out.
+const BASE_URL = '/repo-tooling/'
+
+const TAGLINE =
+	"One CLI to scaffold, audit and fix your repo's whole toolchain — linting, tests, commits, releases & CI."
+
+const config = async (): Promise<Config> => ({
 	title: 'repo-tooling',
-	tagline:
-		"One CLI to scaffold, audit and fix your repo's whole toolchain — linting, tests, commits, releases & CI.",
+	tagline: TAGLINE,
 	favicon: 'img/favicon.svg',
 
 	url: 'https://docs.torcato.dev',
-	baseUrl: '/repo-tooling/',
+	baseUrl: BASE_URL,
 
 	organizationName: 'rtorcato',
 	projectName: 'repo-tooling',
+
+	// Build-time figures for the intro's pills; downloads is null (pill hidden) on any failure.
+	customFields: {
+		version: PACKAGE.version,
+		deps: Object.keys(PACKAGE.dependencies ?? {}).length,
+		downloads: await fetchMonthlyDownloads('@rtorcato/repo-tooling'),
+	},
 
 	onBrokenLinks: 'warn',
 
@@ -57,6 +86,7 @@ const config: Config = {
 				docs: {
 					sidebarPath: './sidebars.ts',
 					routeBasePath: '/docs',
+					showLastUpdateTime: true,
 					editUrl: 'https://github.com/rtorcato/repo-tooling/edit/main/apps/docs/',
 				},
 				blog: false,
@@ -102,12 +132,16 @@ const config: Config = {
 			items: [
 				{ to: '/docs', position: 'left', label: 'Docs' },
 				{ to: '/docs/guides', position: 'left', label: 'Guides' },
-				{ to: '/docs/reference', position: 'left', label: 'Reference' },
 				{
 					type: 'dropdown',
 					label: 'Projects',
 					position: 'left',
 					items: [{ label: 'All on GitHub →', href: GITHUB_PROFILE }, ...PROJECT_FAMILY],
+				},
+				{
+					type: 'html',
+					position: 'right',
+					value: versionChip(PACKAGE.version, `${BASE_URL}docs/changelog`),
 				},
 				{
 					href: 'https://github.com/rtorcato/repo-tooling',
@@ -125,6 +159,18 @@ const config: Config = {
 			style: 'dark',
 			links: [
 				{
+					className: 'jt-footer-about',
+					items: [
+						{
+							html: footerAbout({
+								name: 'repo-tooling',
+								description: TAGLINE,
+								logo: `${BASE_URL}img/logo-dark.svg`,
+							}),
+						},
+					],
+				},
+				{
 					title: 'Documentation',
 					items: [
 						{ label: 'Getting Started', to: '/docs/guides/getting-started' },
@@ -140,22 +186,16 @@ const config: Config = {
 						{ label: 'GitHub', href: 'https://github.com/rtorcato/repo-tooling' },
 						{ label: 'npm', href: 'https://www.npmjs.com/package/@rtorcato/repo-tooling' },
 						{ label: 'Issues', href: 'https://github.com/rtorcato/repo-tooling/issues' },
-					],
-				},
-				{
-					title: 'Projects',
-					items: PROJECT_FAMILY,
-				},
-				{
-					title: 'Community',
-					items: [
-						{ label: 'Issues', href: 'https://github.com/rtorcato/repo-tooling/issues' },
 						{
 							label: 'License (MIT)',
 							href: 'https://github.com/rtorcato/repo-tooling/blob/main/LICENSE',
 						},
-						{ label: '@rtorcato', href: GITHUB_PROFILE },
 					],
+				},
+				{
+					title: 'Projects',
+					className: 'jt-footer-projects',
+					items: PROJECT_FAMILY,
 				},
 			],
 			copyright: footerCopyright(),
@@ -167,6 +207,6 @@ const config: Config = {
 			additionalLanguages: ['bash', 'json', 'typescript'],
 		},
 	} satisfies Preset.ThemeConfig,
-}
+})
 
 export default config
