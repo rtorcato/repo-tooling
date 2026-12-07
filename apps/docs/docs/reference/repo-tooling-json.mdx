@@ -270,6 +270,22 @@ Three rules keep it from becoming a mute button:
 A bulk `fix` / `fix --yes` skips declared checks; a targeted `fix <target>` still applies,
 since naming the fixer is an explicit override.
 
+## `docsCheck` — the docs-check setting
+
+`docsCheck` sits at the top level of the file, beside `record` and `rules`. `repo-tooling docs-check` reads it:
+
+```json
+{ "docsCheck": { "generatedApi": true } }
+```
+
+| Field | Type | Default | What it does |
+|---|---|---|---|
+| `docsCheck.generatedApi` | boolean | `false` | The repo builds its API reference from source (TypeDoc), so a changed export name only warns. `feat:`, breaking, manifest, CLI and skill triggers stay hard. |
+
+Anything but the boolean `true`, or a file that cannot be read, counts as `false`. See the [Docs check guide](../guides/docs-check.md#generated-api-docs).
+
+This field is not in the published JSON Schema above yet, so the tables on this page do not list it and an editor using the schema flags it as unknown.
+
 ## Deprecated fields
 
 `rules.brand` and `rules.docs` (the docs-site and brand scaffolds) moved to
