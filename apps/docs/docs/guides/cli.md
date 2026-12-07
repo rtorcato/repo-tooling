@@ -144,6 +144,27 @@ After the per-row results, doctor prints a **Next steps:** footer listing the ex
 
 Exits non-zero on `drift` or `missing` — useful as a CI gate.
 
+## docs-check
+
+Flags a pull request that adds a feature, public export, CLI option or skill file without touching the docs. It compares the PR against its base, so it needs a git history and a `--base` ref.
+
+```bash
+npx @rtorcato/repo-tooling docs-check --base origin/main --title "feat: add x"
+npx @rtorcato/repo-tooling docs-check --base origin/main --mode enforce  # fail instead of warn
+```
+
+| Flag | What it does |
+|---|---|
+| `-d, --directory <path>` | Repo to check. Defaults to the current directory. |
+| `--base <ref>` | Ref to compare against. Required (or `DOCS_CHECK_BASE`); an unresolvable ref fails. |
+| `--head <ref>` | Ref to compare. Defaults to `HEAD`. |
+| `--title`, `--body`, `--labels a,b` | PR metadata. `feat:` and `!` titles are triggers; the `no-docs-needed` label plus a `No docs needed: <reason>` body line waives the check. |
+| `--head-ref`, `--author` | Skips `changeset-release/*` branches and Dependabot PRs. |
+| `--mode <warn\|enforce>` | `warn` (default) annotates and exits 0; `enforce` fails. |
+| `--json` | Print the result as JSON. |
+
+CI passes the same values as `PR_TITLE`, `PR_BODY`, `PR_LABELS`, `PR_HEAD_REF`, `PR_AUTHOR`, `DOCS_CHECK_BASE`, `DOCS_CHECK_HEAD` and `DOCS_CHECK_MODE`. The full rules, the CI wiring and `docsCheck.generatedApi` are in the [Docs check guide](./docs-check.md).
+
 ## fix \[target\]
 
 Applies scaffolders for items `doctor` flagged. Without a target it walks every non-ok result, prompting per item; with a target it applies just that one.

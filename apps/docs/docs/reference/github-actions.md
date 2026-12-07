@@ -1,6 +1,6 @@
 ---
 title: GitHub Actions
-description: Run doctor as a GitHub Action, plus the CI workflow scaffolded by setup and the optional deploy workflows you can add with fix.
+description: Run doctor as a GitHub Action, plus the CI workflow scaffolded by setup, the reusable js-ci.yml workflow, and the optional deploy workflows you can add with fix.
 ---
 
 ## Run `doctor` as a GitHub Action
@@ -149,7 +149,8 @@ those settings needs a manual `doctor` run with a token that can read them.
 Every scaffold gets a `ci.yml` (lint / typecheck / test / build) out of the box,
 and a library that publishes with semantic-release or Changesets also gets a
 `release.yml`. The Changesets one has its own shape; see
-[Changesets releases](#changesets-releases) below.
+[Changesets releases](#changesets-releases) below. A repo can instead call the
+shared [reusable CI workflow](#reusable-ci-workflow-js-ciyml) from a thin `ci.yml`.
 
 With commitlint on, `ci.yml` also has a `commitlint` job. On a push it lints the
 commit that landed. On a pull request it lints the **PR title as the future
@@ -271,34 +272,119 @@ it over in this order:
    and approve it. After one successful OIDC publish, you can optionally set
    npm's Publishing access to "disallow bypass 2fa tokens".
 
-### Why `ci.yml` is generated, not a reusable workflow
+### Reusable CI workflow (`js-ci.yml`)
 
-The alternative was for consumers to call one shared workflow instead of owning
-a file:
+Since 6.6.0 (#1037) repo-tooling publishes its JS CI as a reusable workflow,
+`.github/workflows/js-ci.yml`. A repo can call it from a thin `ci.yml` instead of
+owning every step:
 
 ```yaml
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  check-skip:
+    # ...the skip check the generator emits, unchanged
+  checks:
+    needs: check-skip
+    if: needs.check-skip.outputs.should-skip != 'true'
+    permissions:
+      contents: read
+    uses: rtorcato/repo-tooling/.github/workflows/js-ci.yml@<full sha> # vX.Y.Z
+    with:
+      changesets: true
   ci:
-    uses: rtorcato/repo-tooling/.github/workflows/ci.yml@main
+    needs: [check-skip, checks]
+    if: always()
+    # ...the gate the generator emits, unchanged
 ```
 
-One source of truth, upgrades landing automatically. It was rejected:
+The caller keeps `on:`, `concurrency:`, the skip check and the final `ci` gate,
+which `needs` the `uses:` job. The required status check is therefore still named
+`ci`, and branch protection needs no edit. `release.yml` and
+`dependabot-automerge.yml` stay copied files; only `ci.yml` is thin.
+
+**Pin a full 40-character commit SHA, never `@main` or a tag**, with a
+`# vX.Y.Z` comment so Dependabot's `github-actions` ecosystem keeps it current.
+`doctor` reports a caller that pins anything else (see
+[Reusable workflow pins](../guides/cli.md#reusable-workflow-pins)).
+
+The workflow is read-only: `permissions: contents: read` and no `secrets:` block,
+so a caller cannot pass it a secret and `secrets: inherit` has nothing to inherit.
+Script names reach `run:` through `env:`, never `${{ }}` inside the script.
+
+#### Inputs
+
+Every input is optional. The jobs run in this order: `dependencies`, then `lint`,
+`commitlint`, `typecheck`, `test` (a Node matrix) and `build`, plus `changeset`
+and `docs-check` on pull requests.
+
+| Input | Type | Default | What it does |
+|---|---|---|---|
+| `node-version-file` | string | `.nvmrc` | File `setup-node` reads the Node version from. |
+| `node-matrix` | string | `[22,26]` | JSON array of Node majors the `test` job runs on. |
+| `lint-script` | string | `check` | `package.json` script the `lint` job runs. Empty skips the job. |
+| `knip` | boolean | `false` | Run `pnpm knip` in the `lint` job. |
+| `typecheck` | boolean | `true` | Run the `typecheck` job (`pnpm typecheck`). |
+| `test-script` | string | `test` | `package.json` script the `test` job runs. Empty skips the job. |
+| `build` | boolean | `true` | Run `pnpm build`, then upload the build artifacts. |
+| `attw` | boolean | `false` | Validate type resolution in the `build` job (`pnpm attw`). |
+| `publint` | boolean | `false` | Validate the package in the `build` job (`publint --strict`). |
+| `pack-smoke` | boolean | `false` | Install the packed tarball and run its bin in the `build` job. |
+| `commitlint` | boolean | `false` | Lint the PR title, or the pushed commit. |
+| `changesets` | boolean | `false` | On a PR, require a changeset when published source changed. |
+| `docs-check` | boolean | `false` | On a PR, flag a feature, export, CLI or skill change that touches no docs. See [Docs check](../guides/docs-check.md). |
+| `docs-check-mode` | string | `warn` | `warn` annotates and never fails; `enforce` fails the check. |
+| `cli-version` | string | `latest` | Version of `@rtorcato/repo-tooling` whose `docs-check` runs (semver or `latest`). |
+
+The `changeset` job is skipped on `changeset-release/*` branches.
+
+#### What the generator emits
+
+`setup` and `fix github-actions` render `ci.yml` through one function, so `doctor`
+compares like with like. It emits the thin caller **only when the generator has a
+reusable-workflow pin to write**, because a caller must pin a commit that already
+exists, and that commit exists only after `js-ci.yml` has merged. In 6.6.0 to 6.7.2
+no pin is set, so the generator still emits the full inline pipeline. Calling
+`js-ci.yml` is something you opt into by hand, as above. When a pin is set, the
+caller passes only the inputs that differ from the defaults above, derived from the
+repo's own scripts, so a repo with no `typecheck` script gets `typecheck: false`.
+
+`js-ci.yml` is itself generated, from `renderReusableJsCiWorkflow` in
+`src/languages/js/ci.ts`, so the inline pipeline and the reusable one share one
+set of steps. Contributors: edit the generator, then run `pnpm sync:ci` to rewrite
+the file. A test fails when the committed file drifts from the generator.
+
+A standalone `docs-check.yml` reusable workflow also exists, for repos that want
+only the docs check. See [Docs check](../guides/docs-check.md#wiring-it-into-ci).
+
+### Why `ci.yml` stays a generated file
+
+Calling a shared workflow is optional, and `ci.yml` is still generated by default.
+Making it the only model was rejected:
 
 - **It only works on GitHub.** repo-tooling also generates GitLab CI, which has
-  no equivalent — so those repos would need the generated file regardless, and
-  the torcato.dev repos would run two different models.
+  no equivalent, so those repos would need the generated file regardless.
 - **The consumer stops owning its CI.** Adding a job, a matrix entry or a deploy
   step means either abandoning the shared workflow or growing an input for every
-  knob anyone might want.
-- **It pins every consumer to a ref of this repo.** `@main` runs whatever lands
-  here on their runners; the generated file has no such surface.
+  knob anyone might want. That is why the reusable workflow has a fixed set of
+  inputs and leaves `release.yml` out.
+- **A moving ref runs foreign code on your runners.** That is why a caller must
+  pin a full SHA, and why the workflow is read-only with no secrets.
 
-The one thing it was meant to solve — a generated `ci.yml` drifting from the
-preset with nobody noticing — is now covered by the audit instead. `doctor`
-compares the workflow's action pins against the preset and reports the
-disagreement, `fix github-actions --diff` shows the delta before anything is
-overwritten, and the composite action above turns that into a CI gate. Drift is
-visible and reconcilable, which was the only real gap in owning the file.
+A generated `ci.yml` drifting from the preset with nobody noticing is covered by
+the audit. `doctor` compares the workflow's action pins against the preset and
+reports the disagreement, `fix github-actions --diff` shows the delta before
+anything is overwritten, and the composite action above turns that into a CI gate.
 
 ## Optional deploy workflows
 
