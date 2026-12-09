@@ -1,5 +1,11 @@
 # @rtorcato/repo-tooling
 
+## 6.7.3
+
+### Patch Changes
+
+- cfba71f: Generated workflows now pin `pnpm/action-setup` to v6.1.1 (SHA `73e4699`).
+
 ## 6.7.2
 
 ### Patch Changes
