@@ -76,7 +76,7 @@ on:
       cli-version:
         description: 'Version of @rtorcato/repo-tooling whose docs-check runs (semver or latest)'
         type: string
-        default: latest
+        default: '6.7.2'
 
 # Least privilege: nothing here writes. A caller cannot grant more than it holds.
 permissions:

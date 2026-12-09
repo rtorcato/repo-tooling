@@ -14,7 +14,11 @@ import {
 	exportedNames,
 	manifestKeys,
 } from '../../src/base/docs-check.js'
-import { REUSABLE_DOCS_CHECK_WORKFLOW, renderDocsCheckWorkflow } from '../../src/languages/js/ci.js'
+import {
+	DOCS_CHECK_CLI_VERSION,
+	REUSABLE_DOCS_CHECK_WORKFLOW,
+	renderDocsCheckWorkflow,
+} from '../../src/languages/js/ci.js'
 import { useTmpDir } from '../helpers/tmp-dir.js'
 
 const newTmpDir = useTmpDir()
@@ -169,6 +173,13 @@ describe('collectChanges', () => {
 describe('docs-check workflow and doctor check', () => {
 	it('keeps the committed docs-check.yml equal to the generator (run `pnpm sync:ci`)', () => {
 		expect(readFileSync(REUSABLE_DOCS_CHECK_WORKFLOW, 'utf-8')).toBe(renderDocsCheckWorkflow())
+	})
+
+	it('defaults cli-version to a pinned release, never latest (#1064)', () => {
+		expect(DOCS_CHECK_CLI_VERSION).toMatch(/^\d+\.\d+\.\d+$/)
+		const yml = renderDocsCheckWorkflow()
+		expect(yml).toContain(`default: '${DOCS_CHECK_CLI_VERSION}'`)
+		expect(yml).not.toMatch(/default: '?latest/)
 	})
 
 	it('is read-only and routes PR metadata through env', () => {

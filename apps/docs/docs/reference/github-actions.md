@@ -344,7 +344,7 @@ and `docs-check` on pull requests.
 | `changesets` | boolean | `false` | On a PR, require a changeset when published source changed. |
 | `docs-check` | boolean | `false` | On a PR, flag a feature, export, CLI or skill change that touches no docs. See [Docs check](../guides/docs-check.md). |
 | `docs-check-mode` | string | `warn` | `warn` annotates and never fails; `enforce` fails the check. |
-| `cli-version` | string | `latest` | Version of `@rtorcato/repo-tooling` whose `docs-check` runs (semver or `latest`). |
+| `cli-version` | string | pinned release | Version of `@rtorcato/repo-tooling` whose `docs-check` runs (semver or `latest`). Defaults to the release pinned in the workflow, not `latest`. |
 
 The `changeset` job is skipped on `changeset-release/*` branches.
 

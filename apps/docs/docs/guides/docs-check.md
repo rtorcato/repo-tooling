@@ -62,7 +62,7 @@ jobs:
     uses: rtorcato/repo-tooling/.github/workflows/docs-check.yml@<full sha> # vX.Y.Z
 ```
 
-`labeled`, `unlabeled` and `edited` matter: adding the label or the reason line re-runs the check. The `cli-version` input (default `latest`) pins which CLI runs.
+`labeled`, `unlabeled` and `edited` matter: adding the label or the reason line re-runs the check. The `cli-version` input pins which CLI runs. It defaults to the release pinned in the workflow, not `latest`; pass a version to override it.
 
 ## Run it locally
 

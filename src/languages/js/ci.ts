@@ -399,8 +399,9 @@ export const REUSABLE_DOCS_CHECK_WORKFLOW = '.github/workflows/docs-check.yml'
  * `docs-check.yml` so the two cannot drift. PR metadata reaches the script only
  * through `env:`, never `${{ }}` inside `run:`. A reusable workflow cannot see
  * which ref called it, so the CLI version is the `cli-version` input (default
- * `latest`) rather than action.yml's version-from-ref.
- * ponytail: pass `cli-version` to pin the CLI until a ref-derived pin exists.
+ * `DOCS_CHECK_CLI_VERSION`) rather than action.yml's version-from-ref.
+ * ponytail: bump `DOCS_CHECK_CLI_VERSION` and run `pnpm sync:ci` when a release
+ * should move the default; a ref-derived pin would replace this.
  */
 const DOCS_CHECK_STEPS = `      - name: 📦 Checkout repository
         uses: actions/checkout@v7
@@ -441,6 +442,15 @@ const DOCS_CHECK_STEPS = `      - name: 📦 Checkout repository
             exit 1
           fi`
 
+/**
+ * The CLI version `docs-check` runs by default (#1064). A pinned release, not
+ * `latest`, so a caller does not execute whatever was last published under the
+ * scope. Must be an already-published release; bumping it is a reviewed change
+ * followed by `pnpm sync:ci`, deliberately not tied to `package.json` so a
+ * Version Packages PR does not leave the generated workflows out of date.
+ */
+export const DOCS_CHECK_CLI_VERSION = '6.7.2'
+
 const DOCS_CHECK_INPUTS = `      docs-check-mode:
         description: 'warn annotates and never fails; enforce fails the check'
         type: string
@@ -448,7 +458,7 @@ const DOCS_CHECK_INPUTS = `      docs-check-mode:
       cli-version:
         description: 'Version of @rtorcato/repo-tooling whose docs-check runs (semver or latest)'
         type: string
-        default: latest`
+        default: '${DOCS_CHECK_CLI_VERSION}'`
 
 /**
  * Standalone docs-drift workflow (#1060) for repos that have not moved to
