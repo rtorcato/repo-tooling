@@ -239,7 +239,7 @@ it over in this order:
 
 1. **Bump `@rtorcato/repo-tooling`** to a release that contains #775.
 2. **Run `npx @rtorcato/repo-tooling fix github-actions --yes`**
-   ([`fix github-actions`](../guides/cli.md#available-targets)). It moves your
+   ([`fix github-actions`](../cli.md#available-targets)). It moves your
    semantic-release job out of `ci.yml` into `release.yml` as is: its steps
    and step names, `env:`, `environment:`, `if: failure()` steps and comments
    all come along. It rewrites only what can't work in a workflow of its own:
@@ -316,7 +316,7 @@ which `needs` the `uses:` job. The required status check is therefore still name
 **Pin a full 40-character commit SHA, never `@main` or a tag**, with a
 `# vX.Y.Z` comment so Dependabot's `github-actions` ecosystem keeps it current.
 `doctor` reports a caller that pins anything else (see
-[Reusable workflow pins](../guides/cli.md#reusable-workflow-pins)).
+[Reusable workflow pins](../cli.md#reusable-workflow-pins)).
 
 The workflow is read-only: `permissions: contents: read` and no `secrets:` block,
 so a caller cannot pass it a secret and `secrets: inherit` has nothing to inherit.

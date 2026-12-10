@@ -162,13 +162,13 @@ const CATEGORIES: Category[] = [
 		name: 'CI workflows',
 		desc: 'GitHub Actions templates for CI, docs deploy and dependency review — scaffolded on demand.',
 		chips: ['github-actions', 'gitlab-ci', 'docs'],
-		href: '/docs/guides/cli',
+		href: '/docs/cli',
 	},
 	{
 		name: 'Supply-chain security',
 		desc: 'Opt-in Dependabot and CodeQL workflows. Renovate available as an alternative.',
 		chips: ['dependabot', 'codeql', 'renovate'],
-		href: '/docs/guides/cli',
+		href: '/docs/cli',
 	},
 	{
 		name: 'Repo baseline',
@@ -322,7 +322,7 @@ function Hero(): ReactElement {
 						>
 							Get started →
 						</Link>
-						<Link className={clsx('button button--lg', styles.ctaSecondary)} to="/docs/guides/cli">
+						<Link className={clsx('button button--lg', styles.ctaSecondary)} to="/docs/cli">
 							CLI reference
 						</Link>
 					</div>
@@ -379,7 +379,7 @@ function Categories(): ReactElement {
 						<code>doctor</code>, scaffold individual configs with <code>fix</code>.
 					</p>
 				</div>
-				<Link className={styles.viewAll} to="/docs/guides/cli">
+				<Link className={styles.viewAll} to="/docs/cli">
 					CLI reference →
 				</Link>
 			</div>

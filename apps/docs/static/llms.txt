@@ -4,7 +4,7 @@
 
 ## CLI
 
-- [CLI commands](https://docs.torcato.dev/repo-tooling/docs/guides/cli): Full reference for `setup`, `doctor`, `fix`, `copy`, and `list`, including every `--json` / `--yes` / `--dry-run` flag combination.
+- [CLI](https://docs.torcato.dev/repo-tooling/docs/cli): Full reference for `setup`, `doctor`, `fix`, `copy`, and `list`, including every `--json` / `--yes` / `--dry-run` flag combination.
 - [Getting started](https://docs.torcato.dev/repo-tooling/docs/guides/getting-started): Install, scaffold a new project, or audit an existing one.
 - [For AI agents](https://docs.torcato.dev/repo-tooling/docs/guides/for-ai-agents): Non-interactive command catalog, sample JSON payloads, and recommended workflows for autonomous use.
 

@@ -1,5 +1,6 @@
 ---
-title: CLI Commands
+title: CLI
+sidebar_label: CLI
 description: Full reference for the repo-tooling CLI.
 ---
 
@@ -17,14 +18,34 @@ Add `--preset <name>` to skip the wizard: `minimal`, `library`, `web-app`,
 `node-api`, `nextjs-app`, `react-app`, `swift-library`, `none`, `vite-plus`, or
 `vite-plus-app`. `minimal` is tsconfig + Biome + Vitest and nothing else. The
 Swift preset scaffolds a SwiftPM package rather than an npm one — see the
-[Swift guide](./swift.md). The two Vite+ presets are opt-in and replace Biome,
-tsup and a separate Vitest — see the [Vite+ guide](./vite-plus.md).
+[Swift guide](./guides/swift.md). The two Vite+ presets are opt-in and replace Biome,
+tsup and a separate Vitest — see the [Vite+ guide](./guides/vite-plus.md).
 
 In a terminal, `--preset` prints the file list it resolved and lets you uncheck
 the extras (git hooks, commitlint, releases, Dependabot/CodeQL, badges, AI agent
 rules) before anything is written. Pass `--yes` to write it all in one shot. When
 stdin or stdout is piped or redirected — CI — the review is skipped
 automatically.
+
+### setup flags
+
+| Flag | What it does |
+|---|---|
+| `-d, --directory <path>` | Target directory. Defaults to the current directory. |
+| `--skip-install` | Don't install dependencies afterwards. |
+| `--preset <name>` | Skip the prompts and use the defaults for a project type. |
+| `-y, --yes` | With `--preset` in a terminal, skip the file-list review and write everything. |
+| `--config <path>` | Skip the prompts and read a `ProjectConfig` or `.repo-tooling.json` lockfile from `<path>`. |
+| `--no-ai-setup` | Skip the AI agent files (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `.cursor/`, Copilot, `.mcp.json.example`). |
+| `--dry-run` | Print the resolved config and file list, write nothing. |
+| `--config-schema` | Print the JSON Schema for `ProjectConfig` and exit. |
+| `--from <owner/repo>` | Seed the wizard's defaults from that repo's `.repo-tooling.json` instead of the built-in ones (read via `gh`). Every answer is still yours. |
+
+```bash
+npx @rtorcato/repo-tooling setup --preset library --dry-run   # see what a preset would write
+npx @rtorcato/repo-tooling setup --from rtorcato/js-common    # seed defaults from another repo
+npx @rtorcato/repo-tooling setup --config-schema > schema.json
+```
 
 ## copy \<name\>
 
@@ -39,7 +60,7 @@ Available presets: `biome`, `tsconfig`, `bun`, `nx`, `changesets`, `release-plea
 
 `claude-sync-agents` copies `scripts/sync-agents.mjs`, which regenerates `AGENTS.md` from `skills/<package>/SKILL.md` so the two can't drift. It is zero-config — the skill directory comes from the root `package.json` `name` with the npm scope stripped (`@rtorcato/js-common` → `skills/js-common/`). Wire `node scripts/sync-agents.mjs --check` into CI to fail on a stale `AGENTS.md`.
 
-`copy` is for configs you must *own* rather than extend — Biome doesn't support configuration extension, and TypeScript configs resolve more reliably when local. Most other configs (ESLint, Prettier, Vitest, etc.) can be imported or extended directly — see the [Configuration Reference](../reference/biome.md) for usage.
+`copy` is for configs you must *own* rather than extend — Biome doesn't support configuration extension, and TypeScript configs resolve more reliably when local. Most other configs (ESLint, Prettier, Vitest, etc.) can be imported or extended directly — see the [Configuration Reference](./reference/biome.md) for usage.
 
 ### Copied assets don't drift silently
 
@@ -58,8 +79,11 @@ A copy used to be a one-shot: nothing looked at the file again, so a repo could 
 Prints all available tooling configurations.
 
 ```bash
-npx @rtorcato/repo-tooling list
+npx @rtorcato/repo-tooling list         # human-readable
+npx @rtorcato/repo-tooling list --json  # machine-readable
 ```
+
+It lists the same registry as `fix --list`.
 
 ## doctor
 
@@ -82,6 +106,22 @@ Each row reports one of:
 | `missing` | Config required but not found |
 | `not configured` | Optional tool not present in the project |
 | `skipped` | Not run — `--offline` skips checks that read live GitHub state |
+
+### doctor flags
+
+| Flag | What it does |
+|---|---|
+| `-d, --directory <path>` | Target directory. Defaults to the current directory. |
+| `--json` | Emit machine-readable JSON. |
+| `--offline` | Skip checks that read live GitHub state via `gh` (see below). |
+| `--strict` | Exit non-zero when any check was skipped (no admin access, `--offline`). |
+| `--rules-from <owner/repo>` | Report how this repo's config and rules differ from that repo's `.repo-tooling.json`. Informational: never drift, never a fixer, never part of the exit code. |
+| `--snapshot` | Write the live GitHub settings into `rules.github` in `.repo-tooling.json`, then exit without running checks. |
+
+```bash
+npx @rtorcato/repo-tooling doctor --offline --strict
+npx @rtorcato/repo-tooling doctor --rules-from rtorcato/js-common
+```
 
 ### `--offline` for CI gates
 
@@ -163,7 +203,7 @@ npx @rtorcato/repo-tooling docs-check --base origin/main --mode enforce  # fail 
 | `--mode <warn\|enforce>` | `warn` (default) annotates and exits 0; `enforce` fails. |
 | `--json` | Print the result as JSON. |
 
-CI passes the same values as `PR_TITLE`, `PR_BODY`, `PR_LABELS`, `PR_HEAD_REF`, `PR_AUTHOR`, `DOCS_CHECK_BASE`, `DOCS_CHECK_HEAD` and `DOCS_CHECK_MODE`. The full rules, the CI wiring and `docsCheck.generatedApi` are in the [Docs check guide](./docs-check.md).
+CI passes the same values as `PR_TITLE`, `PR_BODY`, `PR_LABELS`, `PR_HEAD_REF`, `PR_AUTHOR`, `DOCS_CHECK_BASE`, `DOCS_CHECK_HEAD` and `DOCS_CHECK_MODE`. The full rules, the CI wiring and `docsCheck.generatedApi` are in the [Docs check guide](./guides/docs-check.md).
 
 ## fix \[target\]
 
@@ -187,6 +227,9 @@ npx @rtorcato/repo-tooling fix biome --diff       # show the exact diff before c
 | `--yes` | Assume yes to every prompt, including drift overwrites |
 | `--dry-run` | Print the files each fixer would write, without writing |
 | `--diff` | Print a unified diff of each change before the confirm prompt |
+| `--json` | Emit machine-readable JSON (implies `--yes`) |
+| `--list` | List every registered fix target and exit |
+| `--resync` | Re-scaffold every file recorded in `.repo-tooling.json` |
 
 ### Drift policy
 
@@ -267,7 +310,7 @@ Implementation note: the preview is computed by shadow-running the fixer in a te
 | `release-please` | `release-please-config.json` + manifest + workflow (alternative) |
 | `release-environment` | the `release` environment on GitHub with you as required reviewer, plus `environment: release` on the publishing job (see [Release gate](#release-gate)). Runs only when named, never under bare `fix` or `--yes` |
 | `npm-trusted-publisher` | registers `release.yml` as the package's OIDC trusted publisher on npm via `npm trust github`. Refuses when the package isn't on npm yet, local npm is older than 11.15.0, or you aren't logged in. Runs only when named. In a monorepo, run it once per package with `-d packages/x` |
-| `changesets-migrate` | moves a public package from semantic-release to [Changesets](../reference/changesets.md#migrating-from-semantic-release). Runs only when named |
+| `changesets-migrate` | moves a public package from semantic-release to [Changesets](./reference/changesets.md#migrating-from-semantic-release). Runs only when named |
 | `attw` | `@arethetypeswrong/cli` + an `attw` script, wired into `verify` |
 | `publint` | `publint` + a `publint --strict` script, wired into `verify` |
 | `badges` | status-badge row (CI, npm, license) in `README.md` |
@@ -278,11 +321,11 @@ Implementation note: the preview is computed by shadow-running the fixer in a te
 |---|---|
 | `github-actions` | `.github/workflows/ci.yml` (+ `release.yml` for a semantic-release library; Vitest jobs run `pnpm coverage`). A `ci.yml` that still has a release job gets just that job moved out into `release.yml` (its `environment:` carried over, `needs:` references and the `workflow_dispatch`/`milestone` triggers only it used dropped) — every other job, trigger and comment in `ci.yml` stays byte-for-byte. Otherwise a `ci.yml` that no longer matches the preset is left as-is unless the finding being fixed is the `GitHub Actions` drift itself — your edits are never silently reverted |
 | `gitlab-ci` | `.gitlab-ci.yml` (lint/typecheck/test/build mirrored from GitHub Actions) |
-| `dependabot` | `.github/dependabot.yml` (monthly, grouped: production-minor/dev-minor/major-updates) + the `dependabot-automerge.yml` workflow — see [Dependabot strategy](./dependabot-strategy.md) |
+| `dependabot` | `.github/dependabot.yml` (monthly, grouped: production-minor/dev-minor/major-updates) + the `dependabot-automerge.yml` workflow — see [Dependabot strategy](./guides/dependabot-strategy.md) |
 | `renovate` | `renovate.json` (alternative to Dependabot) |
 | `codeql` | `.github/workflows/codeql.yml` (security scanning) |
-| `github-settings` | branch protection + auto-merge + workflow permissions + Dependabot vulnerability alerts, automated security fixes and private vulnerability reporting (the `Security updates` check) + a code-scanning branch ruleset (when CodeQL is on, the `Code-scanning gate` check) via `gh api` (mutates the remote repo). Applies [`rules.github`](../reference/repo-tooling-json.mdx#rulesgithub--the-github-settings-this-repo-should-have) when the repo declares it |
-| `milestones` | closes 100%-complete open milestones, then opens a rolling `next` one if none is left, via `gh api` (mutates the remote repo). Never deletes one. Explicit-only, and refuses to close anything when a workflow, in the working tree or on the default branch, runs on milestone close, since that publishes — see [milestone hygiene](./git-flow.md#milestones) |
+| `github-settings` | branch protection + auto-merge + workflow permissions + Dependabot vulnerability alerts, automated security fixes and private vulnerability reporting (the `Security updates` check) + a code-scanning branch ruleset (when CodeQL is on, the `Code-scanning gate` check) via `gh api` (mutates the remote repo). Applies [`rules.github`](./reference/repo-tooling-json.mdx#rulesgithub--the-github-settings-this-repo-should-have) when the repo declares it |
+| `milestones` | closes 100%-complete open milestones, then opens a rolling `next` one if none is left, via `gh api` (mutates the remote repo). Never deletes one. Explicit-only, and refuses to close anything when a workflow, in the working tree or on the default branch, runs on milestone close, since that publishes — see [milestone hygiene](./guides/git-flow.md#milestones) |
 | `codeowners` | `.github/CODEOWNERS` with commented examples |
 | `community-health` | `CONTRIBUTING.md`, `SECURITY.md`, PR + issue templates |
 | `lockfile` | records current tool choices in the repo-tooling lockfile |

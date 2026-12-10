@@ -10,7 +10,7 @@ const sidebars: SidebarsConfig = {
 			className: 'jt-sidebar-section',
 			collapsible: false,
 			collapsed: false,
-			items: ['index', 'guides/supported-stack', 'guides/getting-started'],
+			items: ['index', 'guides/supported-stack', 'guides/getting-started', 'cli'],
 		},
 		{
 			type: 'category',
@@ -28,7 +28,6 @@ const sidebars: SidebarsConfig = {
 				slug: '/guides',
 			},
 			items: [
-				'guides/cli',
 				'guides/for-ai-agents',
 				'guides/ai-setup',
 				'guides/ai-issue-loop',
