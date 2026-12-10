@@ -1,5 +1,12 @@
 # @rtorcato/repo-tooling
 
+## 6.7.4
+
+### Patch Changes
+
+- 4005c2b: The reusable `docs-check.yml` and `js-ci.yml` now default `cli-version` to a pinned release instead of `latest`, so a caller no longer runs whatever was last published under the scope (#1064). Pass `cli-version` to override.
+- 03730a4: The reusable `docs-deploy.yml` and `docs-deploy-cloudflare.yml` workflows gain a `fetch-depth` input (default `0`, full history) so Docusaurus "Last updated" dates come from git instead of the build date. Pass `fetch-depth: 1` to keep a shallow clone.
+
 ## 6.7.3
 
 ### Patch Changes
