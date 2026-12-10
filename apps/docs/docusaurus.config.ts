@@ -174,7 +174,7 @@ const config = async (): Promise<Config> => ({
 					title: 'Documentation',
 					items: [
 						{ label: 'Getting Started', to: '/docs/guides/getting-started' },
-						{ label: 'CLI', to: '/docs/guides/cli' },
+						{ label: 'CLI', to: '/docs/cli' },
 						{ label: 'For AI Agents', to: '/docs/guides/for-ai-agents' },
 						{ label: 'Library style guide', to: '/docs/guides/library-style' },
 						{ label: 'Changelog', to: '/docs/changelog' },
