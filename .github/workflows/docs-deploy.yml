@@ -8,6 +8,7 @@ name: Reusable Deploy Docs
 #       uses: rtorcato/repo-tooling/.github/workflows/docs-deploy.yml@v6.0.0   # pin a release tag, not @main
 #       with:
 #         build-filter: '@rtorcato/<pkg>-docs'
+#         # fetch-depth: 0   # optional; default 0 = full history so Docusaurus "Last updated" dates are real, 1 = shallow
 #
 # Caller decides WHEN to deploy (push paths, release, dispatch); this owns HOW.
 on:
@@ -17,6 +18,11 @@ on:
         description: 'pnpm --filter target for the docs app, e.g. @rtorcato/cf-common-docs'
         required: true
         type: string
+      fetch-depth:
+        description: 'actions/checkout fetch-depth. 0 = full history (real "Last updated" dates from git); 1 = shallow'
+        required: false
+        default: 0
+        type: number
       build-output:
         description: 'Directory the docs build emits'
         required: false
@@ -45,6 +51,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ inputs.fetch-depth }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1

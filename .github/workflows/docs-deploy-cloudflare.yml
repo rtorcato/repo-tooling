@@ -10,6 +10,7 @@ name: Reusable Deploy Docs (Cloudflare)
 #       uses: rtorcato/repo-tooling/.github/workflows/docs-deploy-cloudflare.yml@v6.0.0   # pin a release tag, not @main
 #       with:
 #         build-filter: '@rtorcato/<pkg>-docs'
+#         # fetch-depth: 0   # optional; default 0 = full history so Docusaurus "Last updated" dates are real, 1 = shallow
 #         worker-name: my-docs
 #         base-path: /my-pkg/            # optional, default /
 #         route: docs.example.com/my-pkg/*   # optional, else set a domain in the dashboard
@@ -29,6 +30,11 @@ on:
         description: 'Cloudflare Worker name'
         required: true
         type: string
+      fetch-depth:
+        description: 'actions/checkout fetch-depth. 0 = full history (real "Last updated" dates from git); 1 = shallow'
+        required: false
+        default: 0
+        type: number
       build-output:
         description: 'Directory the docs build emits'
         required: false
@@ -68,6 +74,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ inputs.fetch-depth }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
