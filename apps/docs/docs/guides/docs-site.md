@@ -36,6 +36,19 @@ Record the site's URL and deploy target in `.repo-tooling.json`:
 
 The deprecated `docsSite: true` reads as `{ "deploy": "github" }`.
 
+## Git history and "Last updated" dates
+
+Both deploy workflows take a `fetch-depth` input, passed to `actions/checkout`. It defaults to
+`0`, a full clone, so Docusaurus can read each page's "Last updated" date from git instead of
+using the build date. Pass `1` for a shallow clone, which is faster but makes every page show
+the build date.
+
+```yaml
+    with:
+      build-filter: '@scope/my-lib-docs'
+      fetch-depth: 1   # optional; default 0 = full history
+```
+
 ## Deploying to GitHub Pages
 
 ```yaml
