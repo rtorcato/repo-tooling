@@ -24,6 +24,7 @@ export const PINS: Record<string, string> = {
 	'actions/create-github-app-token@v3': '64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0',
 	'changesets/action@v2.1.2': 'ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2',
 	'actions/setup-python@v6': 'ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0',
+	'astral-sh/setup-uv@v10': '36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2',
 	'actions/github-script@v7': 'f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0',
 	'github/codeql-action/init@v3': '9418214df1f2c4b8128c770156c409013b07d6b9 # v3.39.3',
 	'github/codeql-action/analyze@v3': '9418214df1f2c4b8128c770156c409013b07d6b9 # v3.39.3',

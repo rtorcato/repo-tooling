@@ -38,7 +38,8 @@ export interface ProjectConfig {
 	 * only this file, so the repo can declare `rules` (#1010).
 	 */
 	language?: 'js' | 'swift' | 'perl' | 'python' | 'none'
-	projectType: 'library' | 'web-app' | 'node-api' | 'nextjs-app' | 'react-app'
+	/** `cli` is Python-only: a package that also installs a command (#1089). */
+	projectType: 'library' | 'web-app' | 'node-api' | 'nextjs-app' | 'react-app' | 'cli'
 	typescript: {
 		enabled: boolean
 		config: 'base' | 'react' | 'vite-app' | 'next' | 'node' | 'express'
@@ -324,10 +325,17 @@ export async function setupProject(options: SetupOptions) {
 		}
 
 		if (!interactive) {
-			const shape = config.language === 'swift' ? `Swift ${config.projectType}` : config.projectType
+			const shape =
+				config.language === 'swift'
+					? `Swift ${config.projectType}`
+					: config.language === 'python'
+						? `Python ${config.projectType}`
+						: config.projectType
 			console.log(chalk.cyan(`\n🛠️  Scaffolding ${shape} in ${targetDir}\n`))
 		}
-		const install = !options.skipInstall && config.language !== 'swift'
+		// Swift and Python have their own toolchains; pnpm is for the JS path only.
+		const install =
+			!options.skipInstall && config.language !== 'swift' && config.language !== 'python'
 		// Check before writing a file, so a missing pnpm leaves nothing half-done (#825).
 		if (install && !detectPnpmVersion()) {
 			console.error(chalk.red('\n❌ pnpm is not on PATH, and setup installs with it.'))
@@ -340,8 +348,16 @@ export async function setupProject(options: SetupOptions) {
 
 		console.log(chalk.cyan('\n📝 Generating configuration files...\n'))
 
-		await generateConfigs(config, targetDir)
+		const generated = await generateConfigs(config, targetDir, { skipInstall: options.skipInstall })
 		await writeLockfile(targetDir, config)
+		if (config.language === 'python' && generated && !generated.locked) {
+			console.log(
+				chalk.yellow(
+					'\n⚠️  uv.lock was not generated (uv is missing, or setup ran with --skip-install). ' +
+						'Install uv, run `uv sync`, and commit uv.lock — CI installs with `uv sync --locked`.'
+				)
+			)
+		}
 
 		// Both steps shell out to pnpm. A Swift package has no dependencies to
 		// install and no Biome to format with — SwiftPM resolves on first build,
@@ -362,7 +378,7 @@ export async function setupProject(options: SetupOptions) {
 			// passes its own `pnpm check` out of the box (templates are written by
 			// hand and don't match biome/prettier whitespace).
 			await formatGeneratedFiles(config, targetDir)
-		} else if (config.language !== 'swift') {
+		} else if (config.language !== 'swift' && config.language !== 'python') {
 			// Formatting needs the installed formatter, so it was skipped above and
 			// `pnpm check` fails until it runs (#821).
 			const format =
@@ -399,7 +415,7 @@ export async function setupProject(options: SetupOptions) {
  * auditable before it's scaffoldable (Swift was, between #286 and #288). Both
  * the picker label and the gate below read from here, so the two can't drift.
  */
-const SCAFFOLDABLE: ReadonlyArray<LanguageModule['id']> = ['js', 'swift']
+const SCAFFOLDABLE: ReadonlyArray<LanguageModule['id']> = ['js', 'swift', 'python']
 
 /**
  * Ask which language this repo is, defaulting to whatever the target dir looks
@@ -488,6 +504,30 @@ async function promptForConfig(
 			},
 		])
 		return buildPresetConfig('swift-library', projectName)
+	}
+
+	// Python: the name and one real choice — a plain library or one that also
+	// installs a command. Ruff, mypy, pytest and uv are the standard, not options.
+	if (language.id === 'python') {
+		const { projectName, kind } = await inquirer.prompt([
+			{
+				type: 'input',
+				name: 'projectName',
+				message: '📦 What is your package name?',
+				default: path.basename(targetDir),
+				validate: (input: string) => input.trim().length > 0 || 'Package name is required',
+			},
+			{
+				type: 'select',
+				name: 'kind',
+				message: '🐍 What are you building?',
+				choices: [
+					{ name: '📚 Library', value: 'python-library' },
+					{ name: '⌨️  CLI (library plus a command)', value: 'python-cli' },
+				],
+			},
+		])
+		return buildPresetConfig(kind as PresetName, projectName)
 	}
 
 	// Narrowing for the question list below, which is JS-shaped throughout.
@@ -820,7 +860,12 @@ async function promptForConfig(
  * The generated job always declares `environment: release` (#785).
  */
 export function npmPublishFor(config: ProjectConfig): NpmPublishGuide | null {
-	if (config.language === 'swift' || config.projectType !== 'library' || !config.semanticRelease)
+	if (
+		config.language === 'swift' ||
+		config.language === 'python' ||
+		config.projectType !== 'library' ||
+		!config.semanticRelease
+	)
 		return null
 	return npmPublishGuide({
 		name: config.projectName,
@@ -854,6 +899,14 @@ async function showNextSteps(config: ProjectConfig, targetDir: string) {
 			'🔍 Lint and format with: swiftlint --fix (CI runs swiftlint lint --strict)',
 			'🧹 Find dead code with: periphery scan',
 			'📦 Install both tools with: brew install swiftlint periphery'
+		)
+	} else if (config.language === 'python') {
+		steps.push(
+			'📦 Install with: uv sync',
+			'🧪 Run tests with: uv run pytest',
+			'🔍 Lint and format with: uv run ruff check --fix && uv run ruff format',
+			'🔎 Type-check with: uv run mypy .',
+			'🪝 Enable the git hooks once per clone: git config core.hooksPath .githooks'
 		)
 	} else {
 		if (config.typescript.enabled) {
@@ -919,7 +972,7 @@ function collectSkippedFixSuggestions(config: ProjectConfig): string[] {
 	// Every suggestion below is a JS fix target (husky, biome, vitest…). On a
 	// Swift repo they'd all be wrong — `fix` doesn't even offer them there — so
 	// the Swift scaffold gets only the doctor line at the end.
-	if (config.language === 'swift') {
+	if (config.language === 'swift' || config.language === 'python') {
 		return ['Run `npx @rtorcato/repo-tooling doctor` any time to audit drift']
 	}
 	if (!config.gitHooks) {

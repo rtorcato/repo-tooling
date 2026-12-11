@@ -540,3 +540,34 @@ describe('behindShaPins (#886)', () => {
 		expect(behindShaPins(rendered, `uses: actions/checkout@${sha} # v7.0.1\n`)).toEqual([])
 	})
 })
+
+describe('Python beside another language (#1089)', () => {
+	it('gives a nested uv project its own uv block and a pip one its own pip block', async () => {
+		const dir = newTmpDir()
+		await fs.writeFile(join(dir, 'package.json'), '{"name":"root"}')
+		await fs.outputFile(join(dir, 'packages/locked/pyproject.toml'), '[project]\nname = "a"\n')
+		await fs.outputFile(join(dir, 'packages/locked/uv.lock'), 'version = 1\n')
+		await fs.outputFile(join(dir, 'packages/legacy/pyproject.toml'), '[project]\nname = "b"\n')
+		const containers = await detectContainerEcosystems(dir)
+		expect(containers.uv).toEqual(['/packages/locked'])
+		expect(containers.pip).toEqual(['/packages/legacy'])
+
+		await generateDependabotConfig(dir)
+		const content = await fs.readFile(join(dir, '.github', 'dependabot.yml'), 'utf-8')
+		expect(content).toMatch(/package-ecosystem: uv\n\s+directory: \/packages\/locked/)
+		expect(content).toMatch(/package-ecosystem: pip\n\s+directory: \/packages\/legacy/)
+		expect(dependabotConfigDeltas(content, 'npm', containers)).toEqual([])
+		expect(dependabotConfigDeltas(DEPENDABOT_CONFIG, 'npm', containers)).toEqual([
+			'missing `uv` ecosystem',
+			'missing `pip` ecosystem',
+		])
+	})
+
+	it('does not double-list a Python repo’s own root manifest', async () => {
+		const dir = newTmpDir()
+		await fs.writeFile(join(dir, 'pyproject.toml'), '[project]\nname = "a"\n')
+		const containers = await detectContainerEcosystems(dir)
+		expect(containers.pip).toEqual([])
+		expect(containers.uv).toEqual([])
+	})
+})

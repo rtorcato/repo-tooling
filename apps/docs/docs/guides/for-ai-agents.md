@@ -32,7 +32,7 @@ npx @rtorcato/repo-tooling setup --config-schema > project-config.schema.json
 npx @rtorcato/repo-tooling setup --preset library --dry-run
 ```
 
-Available presets: `minimal`, `library`, `web-app`, `node-api`, `nextjs-app`, `react-app`, `swift-library`, `none`, `vite-plus`, `vite-plus-app`.
+Available presets: `minimal`, `library`, `web-app`, `node-api`, `nextjs-app`, `react-app`, `swift-library`, `python-library`, `python-cli`, `none`, `vite-plus`, `vite-plus-app`.
 
 `minimal` is tsconfig + Biome + Vitest and nothing else. Pass `--yes` whenever a
 human might be at the terminal: without it, `--preset` prints its file list and
@@ -40,6 +40,8 @@ opens a deselection prompt. A piped or redirected stream is treated as CI and
 never prompts.
 
 `swift-library` scaffolds a SwiftPM package — no `package.json`, no install step, and the file list is entirely different. See the [Swift guide](./swift.md).
+
+`python-library` and `python-cli` scaffold a uv-managed Python package (`pyproject.toml`, `src/` layout, Ruff, mypy, pytest, CI, Dependabot) — no `package.json`, and no pnpm. When uv is on `PATH` and `--skip-install` is absent they also write `uv.lock`; otherwise the output says so. See [Python](../reference/python.md).
 
 `vite-plus` (a library) and `vite-plus-app` are opt-in and put the repo on Vite+ (`vp check`, `vp test`, `vp pack` / `vp build`) instead of Biome, tsup and a separate Vitest. Set `vitePlus: true` with `linting`/`formatting` `none` to get the same from `--config`; it is rejected alongside Biome, ESLint, Prettier or `oxlint`. See the [Vite+ guide](./vite-plus.md).
 
@@ -155,7 +157,7 @@ npx @rtorcato/repo-tooling list --json
 
 ```bash
 # 1. Decide the project type (or read from existing pkg deps)
-PRESET=library  # or minimal, web-app, node-api, nextjs-app, react-app, swift-library
+PRESET=library  # or minimal, web-app, node-api, nextjs-app, react-app, swift-library, python-library, python-cli
 
 # 2. Preview
 npx @rtorcato/repo-tooling setup --preset $PRESET --dry-run

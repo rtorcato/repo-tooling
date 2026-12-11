@@ -73,7 +73,8 @@
 								"web-app",
 								"node-api",
 								"nextjs-app",
-								"react-app"
+								"react-app",
+								"cli"
 							]
 						},
 						"typescript": {

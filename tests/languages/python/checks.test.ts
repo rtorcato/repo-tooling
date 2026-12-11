@@ -1,10 +1,15 @@
 import { join } from 'node:path'
 import fs from 'fs-extra'
 import { describe, expect, it } from 'vitest'
+import { runDoctor } from '../../../src/cli/commands/doctor.js'
 import {
+	checkNestedPython,
 	checkPyproject,
+	checkPythonDevTools,
 	checkPythonGitignore,
 	checkPythonTests,
+	checkUv,
+	nestedPythonProjects,
 	runPythonChecks,
 } from '../../../src/languages/python/checks.js'
 import { useTmpDir } from '../../helpers/tmp-dir.js'
@@ -147,9 +152,11 @@ describe('runPythonChecks', () => {
 		const names = (await runPythonChecks(newTmpDir())).map((r) => r.check)
 		expect(names).toEqual([
 			'pyproject.toml',
+			'uv',
 			'Ruff',
 			'mypy',
 			'pytest',
+			'Python dev tools',
 			'Python .gitignore',
 			'Python tests',
 		])
@@ -214,5 +221,130 @@ describe('runPythonChecks', () => {
 		await fs.writeFile(join(dir, 'pyproject.toml'), '[tool.ruff]\nline-length = 100\n')
 		const results = await runPythonChecks(dir)
 		expect(results.find((r) => r.check === 'Ruff')?.status).toBe('drift')
+	})
+})
+
+describe('checkUv (#1089)', () => {
+	it('is ok with a committed uv.lock', async () => {
+		const dir = newTmpDir()
+		await fs.writeFile(join(dir, 'uv.lock'), 'version = 1\n')
+		expect((await checkUv(dir)).status).toBe('ok')
+	})
+
+	it('is drift when uv is configured but nothing is locked', async () => {
+		const dir = newTmpDir()
+		await fs.writeFile(join(dir, 'pyproject.toml'), '[dependency-groups]\ndev = ["pytest"]\n')
+		const result = await checkUv(dir)
+		expect(result.status).toBe('drift')
+		expect(result.hint).toContain('uv lock')
+	})
+
+	it('accepts Poetry as a supported alternative', async () => {
+		const dir = newTmpDir()
+		await fs.writeFile(join(dir, 'pyproject.toml'), '[tool.poetry]\nname = "x"\n')
+		expect((await checkUv(dir)).status).toBe('ok')
+	})
+
+	it('only suggests uv, never requires it', async () => {
+		const dir = newTmpDir()
+		await fs.writeFile(join(dir, 'pyproject.toml'), '[project]\nname = "x"\n')
+		expect((await checkUv(dir)).status).toBe('optional-missing')
+	})
+})
+
+describe('checkPythonDevTools (#1089)', () => {
+	it('is ok when ruff, mypy and pytest are declared in pyproject', async () => {
+		const dir = newTmpDir()
+		await fs.writeFile(
+			join(dir, 'pyproject.toml'),
+			'[dependency-groups]\ndev = ["ruff>=0.8", "mypy", "pytest>=8"]\n'
+		)
+		expect((await checkPythonDevTools(dir)).status).toBe('ok')
+	})
+
+	it('reads a requirements file and the lockfile too', async () => {
+		const dir = newTmpDir()
+		await fs.writeFile(join(dir, 'requirements-dev.txt'), 'ruff==0.8.0\nmypy\n')
+		await fs.writeFile(join(dir, 'uv.lock'), '[[package]]\nname = "pytest"\nversion = "8.0"\n')
+		expect((await checkPythonDevTools(dir)).status).toBe('ok')
+	})
+
+	it('names the tools that are not declared', async () => {
+		const dir = newTmpDir()
+		await fs.writeFile(join(dir, 'pyproject.toml'), '[dependency-groups]\ndev = ["pytest"]\n')
+		const result = await checkPythonDevTools(dir)
+		expect(result.status).toBe('optional-missing')
+		expect(result.detail).toContain('ruff, mypy')
+		expect(result.hint).toContain('uv add --dev ruff mypy')
+	})
+
+	it('does not mistake a longer package name for the tool', async () => {
+		const dir = newTmpDir()
+		await fs.writeFile(
+			join(dir, 'pyproject.toml'),
+			'[dependency-groups]\ndev = ["pytest-cov", "ruff-lsp", "mypy-extensions"]\n'
+		)
+		expect((await checkPythonDevTools(dir)).detail).toContain('ruff, mypy, pytest')
+	})
+})
+
+describe('Python inside another language’s repo (#1089)', () => {
+	const goodPackage = async (dir: string) => {
+		await fs.ensureDir(join(dir, 'tests'))
+		await fs.writeFile(join(dir, 'tests/test_x.py'), 'def test_x(): pass\n')
+		await fs.writeFile(join(dir, 'uv.lock'), 'version = 1\n')
+		await fs.writeFile(join(dir, 'ruff.toml'), 'line-length = 100\n')
+		await fs.writeFile(join(dir, 'mypy.ini'), '[mypy]\nstrict = True\n')
+		await fs.writeFile(join(dir, 'pytest.ini'), '[pytest]\ntestpaths = tests\n')
+		await fs.writeFile(
+			join(dir, 'pyproject.toml'),
+			'[project]\nname = "x"\nrequires-python = ">=3.10"\n[dependency-groups]\ndev = ["ruff", "mypy", "pytest"]\n'
+		)
+	}
+
+	it('finds a package in a pnpm workspace and one beside the root package.json', async () => {
+		const dir = newTmpDir()
+		await fs.writeFile(join(dir, 'package.json'), '{"name":"root"}')
+		await fs.ensureDir(join(dir, 'packages/py'))
+		await fs.writeFile(join(dir, 'packages/py/pyproject.toml'), '[project]\nname = "x"\n')
+		await fs.writeFile(join(dir, 'pyproject.toml'), '[project]\nname = "y"\n')
+		expect(await nestedPythonProjects(dir, 'js')).toEqual(['.', 'packages/py'])
+	})
+
+	it('finds nothing for a Python or unrecognised root', async () => {
+		const dir = newTmpDir()
+		await fs.writeFile(join(dir, 'pyproject.toml'), '[project]\nname = "y"\n')
+		expect(await nestedPythonProjects(dir, 'python')).toEqual([])
+		expect(await nestedPythonProjects(dir, 'unknown')).toEqual([])
+	})
+
+	it('reports drift in a nested package, judging CI at the repo root', async () => {
+		const dir = newTmpDir()
+		await fs.writeFile(join(dir, 'package.json'), '{"name":"root"}')
+		const pkg = join(dir, 'packages/py')
+		await fs.ensureDir(pkg)
+		await goodPackage(pkg)
+		// No workflow runs pytest yet, and the package's own dir has no .github.
+		let [row] = await checkNestedPython(dir, 'js')
+		expect(row?.check).toBe('Python (packages/py)')
+		expect(row?.status).toBe('drift')
+		expect(row?.detail).toContain('Python tests')
+		expect(row?.hint).toContain('--directory packages/py')
+
+		await fs.ensureDir(join(dir, '.github/workflows'))
+		await fs.writeFile(join(dir, '.github/workflows/ci.yml'), 'run: uv run pytest\n')
+		;[row] = await checkNestedPython(dir, 'js')
+		expect(row?.status).toBe('ok')
+	})
+
+	it('doctor surfaces it and no longer lists the package as unaudited', async () => {
+		const dir = newTmpDir()
+		await fs.writeFile(join(dir, 'package.json'), '{"name":"root"}')
+		await fs.ensureDir(join(dir, 'packages/py'))
+		await fs.writeFile(join(dir, 'packages/py/pyproject.toml'), '[project]\nname = "x"\n')
+		const results = await runDoctor(dir, { offline: true })
+		expect(results.some((r) => r.check === 'Python (packages/py)')).toBe(true)
+		const monorepo = results.find((r) => r.check === 'Monorepo')
+		expect(monorepo?.detail).toBe('single-language repo')
 	})
 })

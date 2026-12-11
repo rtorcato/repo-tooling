@@ -12,7 +12,7 @@ repo-tooling is maintained by one person, so it supports one stack well instead 
 
 | Area | Supported choice |
 | --- | --- |
-| Language | JavaScript and TypeScript |
+| Language | JavaScript and TypeScript, and Python (uv, Ruff, mypy, pytest; see [Python](../reference/python.md)) |
 | Package manager | pnpm |
 | Lint and format | Biome |
 | Tests | Vitest |
@@ -30,7 +30,6 @@ Commitlint, Husky, Dependabot and CodeQL are part of what the default presets sc
 | Language | Detected from | What you get |
 | --- | --- | --- |
 | Swift | `Package.swift` | `doctor`, `fix` and the `swift-library` preset. See the [Swift guide](./swift.md). |
-| Python | `pyproject.toml` | `doctor` and `fix`. No `setup` preset. See [Python](../reference/python.md). |
 | Perl | `cpanfile`, `Makefile.PL`, `dist.ini` | `doctor` and `fix`. No `setup` preset. See [Perl](../reference/perl.md). |
 
 Partial means the module is kept and still works, with no guarantees. It will not get `setup` parity with JS and TypeScript. Dropping a partial module would be a breaking change, and none is planned.

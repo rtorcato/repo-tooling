@@ -32,6 +32,12 @@ export interface PythonProject {
 	 * deprecation), and the middle costs runner minutes to re-prove them absent.
 	 */
 	pythonVersions: string[]
+	/**
+	 * The repo is managed with uv (#1089): CI installs with `astral-sh/setup-uv` and
+	 * runs every tool through `uv run`, so the versions CI uses are the ones the
+	 * lockfile pins. Anything else keeps the plain pip flow.
+	 */
+	uv: boolean
 }
 
 const minorOf = (version: string): number => Number.parseInt(version.split('.')[1] ?? '0', 10)
@@ -41,7 +47,7 @@ const minorOf = (version: string): number => Number.parseInt(version.split('.')[
  * a TOML parser: this is one key, and a parser is a dependency the CLI would
  * carry solely to read it.
  */
-export function parsePyproject(contents: string): PythonProject {
+export function parsePyproject(contents: string, hasUvLock = false): PythonProject {
 	// PEP 621 `requires-python = ">=3.10"`, or Poetry's
 	// `python = "^3.11"` under [tool.poetry.dependencies].
 	const constraint =
@@ -53,13 +59,19 @@ export function parsePyproject(contents: string): PythonProject {
 	// A floor at or above the newest release we know about collapses the matrix
 	// to one entry rather than emitting a version that doesn't exist yet.
 	const versions = minorOf(floor) >= minorOf(LATEST_PYTHON) ? [floor] : [floor, LATEST_PYTHON]
-	return { pythonVersions: versions }
+	// `uv.lock` is the strongest signal; `[tool.uv]` and `[dependency-groups]`
+	// (PEP 735, what `uv add --dev` writes) cover a repo that hasn't locked yet.
+	const uv = hasUvLock || /^\[(tool\.uv|dependency-groups)\b/m.test(contents)
+	return { pythonVersions: versions, uv }
 }
 
 export async function readPyproject(dir: string): Promise<PythonProject> {
 	const filepath = path.join(dir, 'pyproject.toml')
-	if (!(await fs.pathExists(filepath))) return { pythonVersions: [DEFAULT_FLOOR, LATEST_PYTHON] }
-	return parsePyproject(await fs.readFile(filepath, 'utf-8'))
+	const hasUvLock = await fs.pathExists(path.join(dir, 'uv.lock'))
+	if (!(await fs.pathExists(filepath))) {
+		return { pythonVersions: [DEFAULT_FLOOR, LATEST_PYTHON], uv: hasUvLock }
+	}
+	return parsePyproject(await fs.readFile(filepath, 'utf-8'), hasUvLock)
 }
 
 /** Checkout + interpreter. `cache: pip` keys off the manifests pip resolves from. */
@@ -74,7 +86,62 @@ function pythonSetup(version: string): string {
           cache: pip`
 }
 
+/** Checkout, uv and the interpreter, then the locked environment. */
+function uvSetup(version: string): string {
+	return `      - name: 📦 Checkout repository
+        uses: actions/checkout@v7
+
+      - name: 🐍 Set up uv and Python ${version}
+        uses: astral-sh/setup-uv@v10
+        with:
+          python-version: '${version}'
+          enable-cache: true
+
+      - name: 📦 Install dependencies
+        run: uv sync --locked`
+}
+
+function uvGithubJobs(project: PythonProject): CiJob[] {
+	return [
+		{
+			id: 'lint',
+			steps: `${uvSetup(LATEST_PYTHON)}
+
+      - name: 🔍 ruff check
+        run: uv run ruff check --output-format=github
+
+      - name: 🎨 ruff format --check
+        run: uv run ruff format --check`,
+		},
+		{
+			id: 'typecheck',
+			steps: `${uvSetup(LATEST_PYTHON)}
+
+      - name: 🔎 mypy
+        run: uv run mypy .`,
+		},
+		{
+			id: 'test',
+			extra: matrixExtra(project),
+			steps: `${uvSetup('${{ matrix.python-version }}')}
+
+      - name: 🧪 pytest
+        run: uv run pytest`,
+		},
+	]
+}
+
+function matrixExtra(project: PythonProject): string {
+	return `    name: pytest \${{ matrix.python-version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version:
+${project.pythonVersions.map((v) => `          - '${v}'`).join('\n')}`
+}
+
 export function pythonGithubJobs(project: PythonProject): CiJob[] {
+	if (project.uv) return uvGithubJobs(project)
 	return [
 		{
 			id: 'lint',
@@ -107,12 +174,7 @@ export function pythonGithubJobs(project: PythonProject): CiJob[] {
 		},
 		{
 			id: 'test',
-			extra: `    name: pytest \${{ matrix.python-version }}
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version:
-${project.pythonVersions.map((v) => `          - '${v}'`).join('\n')}`,
+			extra: matrixExtra(project),
 			steps: `      - name: 📦 Checkout repository
         uses: actions/checkout@v7
 
@@ -145,6 +207,31 @@ export function renderPythonWorkflow(project: PythonProject): string {
  * GitHub side.
  */
 function pythonGitlabSpec(project: PythonProject): GitLabSpec {
+	if (project.uv) {
+		const python = project.pythonVersions.at(-1) ?? LATEST_PYTHON
+		return {
+			// uv's own image: the interpreter plus uv, so there is no install step.
+			image: `ghcr.io/astral-sh/uv:python${python}-bookworm`,
+			preamble: `variables:
+  UV_CACHE_DIR: "$CI_PROJECT_DIR/.cache/uv"
+
+cache:
+  paths:
+    - .cache/uv`,
+			jobs: [
+				{
+					id: 'lint',
+					stage: 'lint',
+					script: ['uv sync --locked', 'uv run ruff check', 'uv run ruff format --check'],
+				},
+				{
+					id: 'test',
+					stage: 'test',
+					script: ['uv sync --locked', 'uv run pytest'],
+				},
+			],
+		}
+	}
 	const image = `python:${project.pythonVersions.at(-1) ?? LATEST_PYTHON}`
 	return {
 		image,
