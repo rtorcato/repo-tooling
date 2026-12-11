@@ -847,12 +847,11 @@ describe('setup language prompt', () => {
 			const choices = question.choices as Array<{ name: string; value: string }>
 			expect(choices.map((c) => c.value)).toEqual(['js', 'swift', 'python', 'perl'])
 			expect(choices.find((c) => c.value === 'js')?.name).toBe('JavaScript/TypeScript')
-			// Swift is fully scaffoldable since #288, so it gets a bare label like JS.
+			// Swift (#288) and Python (#1089) are fully scaffoldable, so they get a bare label like JS.
 			expect(choices.find((c) => c.value === 'swift')?.name).toBe('Swift')
-			// Python (#290) and Perl (#289) audit and fix, but neither scaffolds yet.
-			for (const id of ['python', 'perl']) {
-				expect(choices.find((c) => c.value === id)?.name).toMatch(/no setup preset yet/)
-			}
+			expect(choices.find((c) => c.value === 'python')?.name).toBe('Python')
+			// Perl (#289) audits and fixes, but doesn't scaffold yet.
+			expect(choices.find((c) => c.value === 'perl')?.name).toMatch(/no setup preset yet/)
 		} finally {
 			logSpy.mockRestore()
 		}
@@ -860,12 +859,12 @@ describe('setup language prompt', () => {
 
 	it('writes nothing and points at doctor when the language has no module yet', async () => {
 		const dir = newTmpDir()
-		mockPrompt({ language: 'python' })
+		mockPrompt({ language: 'perl' })
 		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
 		try {
 			await setupProject({ directory: dir, skipInstall: true })
 			const output = logSpy.mock.calls.map((c) => String(c[0])).join('\n')
-			expect(output).toMatch(/Python scaffolding isn't available yet/)
+			expect(output).toMatch(/Perl scaffolding isn't available yet/)
 			expect(output).toMatch(/doctor/)
 		} finally {
 			logSpy.mockRestore()
@@ -891,6 +890,37 @@ describe('setup language prompt', () => {
 		expect(await fs.pathExists(join(dir, 'Sources/MySwiftLib/MySwiftLib.swift'))).toBe(true)
 		const lock = await fs.readJson(join(dir, '.repo-tooling.json'))
 		expect(lock.record.config.language).toBe('swift')
+	})
+
+	// Python's one real choice, besides the name, is library versus CLI (#1089).
+	it('asks Python for a name and a kind, then scaffolds that preset', async () => {
+		const dir = newTmpDir()
+		const spy = mockPrompt({ language: 'python' }, { projectName: 'my-tool', kind: 'python-cli' })
+		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+		try {
+			await setupProject({ directory: dir, skipInstall: true })
+		} finally {
+			logSpy.mockRestore()
+		}
+		const [questions] = spy.mock.calls[1] as [Array<Record<string, unknown>>]
+		expect(questions.map((q) => q.name)).toEqual(['projectName', 'kind'])
+		expect(await fs.pathExists(join(dir, 'src/my_tool/cli.py'))).toBe(true)
+		expect(await fs.pathExists(join(dir, 'package.json'))).toBe(false)
+		const lock = await fs.readJson(join(dir, '.repo-tooling.json'))
+		expect(lock.record.config).toMatchObject({ language: 'python', projectType: 'cli' })
+	})
+
+	it('scaffolds --preset python-library without pnpm or a package.json', async () => {
+		const dir = newTmpDir()
+		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+		try {
+			await setupProject({ directory: dir, preset: 'python-library', skipInstall: true, yes: true })
+		} finally {
+			logSpy.mockRestore()
+		}
+		expect(await fs.pathExists(join(dir, 'pyproject.toml'))).toBe(true)
+		expect(await fs.pathExists(join(dir, 'package.json'))).toBe(false)
+		expect(await fs.pathExists(join(dir, 'uv.lock'))).toBe(false)
 	})
 
 	it('records the chosen language in the lockfile instead of a hardcoded js', async () => {

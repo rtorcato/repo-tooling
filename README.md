@@ -24,8 +24,9 @@ Most tooling libraries give you one piece — just TypeScript configs, or just a
 **[Full documentation →](https://docs.torcato.dev/repo-tooling/)**
 
 > **Supported stack:** pnpm, Biome, Vitest, tsup, Changesets, GitHub Actions,
-> and the trunk and staged flows. Swift, Python and Perl are **partial**
-> (`doctor` and `fix`, plus a `swift-library` preset; no guarantees). Everything else is **unsupported**:
+> and the trunk and staged flows. Python (uv, Ruff, mypy, pytest) is
+> **supported** with `python-library` / `python-cli` presets. Swift and Perl are **partial**
+> (`doctor` and `fix`, plus a `swift-library` preset for Swift; no guarantees). Everything else is **unsupported**:
 > still usable through `rules.exceptions`, with no guarantees. See the
 > [supported stack](https://docs.torcato.dev/repo-tooling/docs/guides/supported-stack/).
 
@@ -57,14 +58,15 @@ questions, start from a preset:
 
 ```bash
 npx @rtorcato/repo-tooling setup --preset library -d ./acme-lib --yes
-# presets: minimal | library | web-app | node-api | nextjs-app | react-app | swift-library | vite-plus | vite-plus-app
+# presets: minimal | library | web-app | node-api | nextjs-app | react-app | swift-library | python-library | python-cli | vite-plus | vite-plus-app
 
 # The same, without the AI agent files (AGENTS.md, CLAUDE.md, .claude/, .cursor/, Copilot, .mcp.json.example)
 npx @rtorcato/repo-tooling setup --preset library -d ./acme-lib --yes --no-ai-setup
 ```
 
 `minimal` is tsconfig + Biome + Vitest and nothing else. `swift-library`
-scaffolds a SwiftPM package instead of an npm one. `vite-plus` and `vite-plus-app`
+scaffolds a SwiftPM package instead of an npm one, and `python-library` /
+`python-cli` a uv-managed Python package. `vite-plus` and `vite-plus-app`
 put the repo on [Vite+](https://docs.torcato.dev/repo-tooling/docs/guides/vite-plus/)
 instead of Biome, tsup and a separate Vitest. Without `--yes` in a terminal,
 a preset first lists every file it would write and lets you uncheck parts.

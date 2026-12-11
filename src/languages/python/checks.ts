@@ -20,6 +20,7 @@ import path from 'node:path'
 import fs from 'fs-extra'
 import { type FileCheck, type GitHooksProfile, checkFile, matches } from '../../base/checks.js'
 import type { CheckResult } from '../../base/types.js'
+import { detectNestedLanguages, type DetectedLanguage } from '../../cli/utils/detect-language.js'
 import { PYTHON_GITIGNORE_SENTINELS } from './gitignore.js'
 import { PYTHON_HOOKS_DIR } from './git-hooks.js'
 
@@ -184,6 +185,83 @@ export async function checkPyproject(dir: string): Promise<CheckResult> {
 	}
 }
 
+/**
+ * uv (#1089). Four states, none of them a hard failure for a repo that has
+ * chosen another manager:
+ *
+ * - `uv.lock` committed → ok. That is the whole point: a locked, reproducible set.
+ * - uv configured (`[tool.uv]`, or the PEP 735 `[dependency-groups]` that
+ *   `uv add --dev` writes) but no lockfile → drift. CI runs `uv sync --locked`.
+ * - Poetry → ok. A supported alternative with its own lockfile, not drift.
+ * - nothing → `optional-missing`: pip and requirements.txt still work.
+ */
+export async function checkUv(dir: string): Promise<CheckResult> {
+	const check = 'uv'
+	if (await fs.pathExists(path.join(dir, 'uv.lock'))) {
+		return { check, status: 'ok', detail: 'uv.lock found' }
+	}
+	const pyproject = await readIfExists(path.join(dir, 'pyproject.toml'))
+	if (/^\[tool\.poetry\]/m.test(pyproject)) {
+		return {
+			check,
+			status: 'ok',
+			detail: 'Poetry project — managed by poetry.lock, uv not required',
+		}
+	}
+	if (/^\[(tool\.uv|dependency-groups)\b/m.test(pyproject)) {
+		return {
+			check,
+			status: 'drift',
+			detail: 'pyproject.toml configures uv but no uv.lock is committed',
+			hint: 'Run `uv lock` and commit uv.lock — the generated CI installs with `uv sync --locked`',
+		}
+	}
+	return {
+		check,
+		status: 'optional-missing',
+		detail: 'not managed with uv (no uv.lock, no [dependency-groups])',
+		hint: 'Adopt uv: `uv init --bare` is not needed, just `uv add --dev ruff mypy pytest && uv lock` in an existing pyproject.toml',
+	}
+}
+
+async function readIfExists(filepath: string): Promise<string> {
+	return (await fs.pathExists(filepath)) ? fs.readFile(filepath, 'utf-8') : ''
+}
+
+const DEV_TOOLS = ['ruff', 'mypy', 'pytest'] as const
+
+/**
+ * Whether ruff, mypy and pytest are *declared* anywhere the project installs
+ * from — pyproject (dependency groups, extras, Poetry groups), a requirements
+ * file, or the lockfile, which lists every resolved package. A tool CI
+ * `pip install`s ad hoc is configured but not reproducible: its version floats.
+ */
+export async function checkPythonDevTools(dir: string): Promise<CheckResult> {
+	const check = 'Python dev tools'
+	const sources: string[] = [
+		await readIfExists(path.join(dir, 'pyproject.toml')),
+		await readIfExists(path.join(dir, 'uv.lock')),
+	]
+	const entries = await fs.readdir(dir).catch(() => [] as string[])
+	for (const f of entries.filter((e) => /^requirements.*\.(txt|in)$/.test(e))) {
+		sources.push(await readIfExists(path.join(dir, f)))
+	}
+	const text = sources.join('\n')
+	const declared = (tool: string) =>
+		new RegExp(`(^|["'\\s])${tool}(?![\\w-])\\s*(["'<>=~!\\[,]|$)`, 'm').test(text) ||
+		new RegExp(`name\\s*=\\s*"${tool}"`).test(text)
+	const missing = DEV_TOOLS.filter((tool) => !declared(tool))
+	if (missing.length === 0) {
+		return { check, status: 'ok', detail: `${DEV_TOOLS.join(', ')} are declared dependencies` }
+	}
+	return {
+		check,
+		status: 'optional-missing',
+		detail: `not declared as dev dependencies: ${missing.join(', ')}`,
+		hint: `Run \`uv add --dev ${missing.join(' ')}\` (or add them to your requirements file) so CI and contributors share one version`,
+	}
+}
+
 /** CI files that could be running the test suite, most likely first. */
 async function ciFiles(dir: string): Promise<string[]> {
 	const candidates: string[] = ['.gitlab-ci.yml', '.gitlab-ci.yaml']
@@ -216,7 +294,7 @@ async function hasTestFiles(dir: string): Promise<string | null> {
  * nothing, and a tests/ directory nothing executes is worse than none at all —
  * it reads as covered.
  */
-export async function checkPythonTests(dir: string): Promise<CheckResult> {
+export async function checkPythonTests(dir: string, ciRoot = dir): Promise<CheckResult> {
 	const check = 'Python tests'
 	const tests = await hasTestFiles(dir)
 	if (!tests) {
@@ -228,8 +306,8 @@ export async function checkPythonTests(dir: string): Promise<CheckResult> {
 		}
 	}
 
-	for (const candidate of await ciFiles(dir)) {
-		const filepath = path.join(dir, candidate)
+	for (const candidate of await ciFiles(ciRoot)) {
+		const filepath = path.join(ciRoot, candidate)
 		if (!(await fs.pathExists(filepath))) continue
 		if (/\bpytest\b/.test(await fs.readFile(filepath, 'utf-8'))) {
 			return { check, status: 'ok', detail: `${tests} found and run by ${candidate}` }
@@ -257,12 +335,71 @@ export const PYTHON_GIT_HOOKS: GitHooksProfile = {
 	fixTarget: 'python-git-hooks',
 }
 
-/** The Python module's suite, layered on top of the base checks by doctor. */
-export async function runPythonChecks(dir: string): Promise<CheckResult[]> {
+/**
+ * The Python module's suite, layered on top of the base checks by doctor.
+ *
+ * `nestedIn` is the repo root when `dir` is a Python project inside another
+ * language's repo (#1089): CI lives at that root rather than beside the
+ * pyproject, and the root's .gitignore is the one that matters, so those two
+ * checks are pointed there or dropped.
+ */
+export async function runPythonChecks(
+	dir: string,
+	opts: { nestedIn?: string } = {}
+): Promise<CheckResult[]> {
 	return [
 		await checkPyproject(dir),
+		await checkUv(dir),
 		...(await Promise.all(PYTHON_TOOL_CHECKS.map((spec) => checkPythonTool(dir, spec)))),
-		await checkPythonGitignore(dir),
-		await checkPythonTests(dir),
+		await checkPythonDevTools(dir),
+		...(opts.nestedIn ? [] : [await checkPythonGitignore(dir)]),
+		await checkPythonTests(dir, opts.nestedIn ?? dir),
 	]
+}
+
+/**
+ * Python projects that sit inside a repo whose own language is something else
+ * (#1089) — a pnpm workspace with a Python package, as in sound-ai and video-ai.
+ * Root-level `pyproject.toml` beside a `package.json` counts too (`.`). Empty for
+ * a Python repo: the root is already audited as one.
+ */
+export async function nestedPythonProjects(
+	dir: string,
+	rootLanguage: DetectedLanguage
+): Promise<string[]> {
+	if (rootLanguage === 'python' || rootLanguage === 'unknown') return []
+	const found: string[] = []
+	if (await fs.pathExists(path.join(dir, 'pyproject.toml'))) found.push('.')
+	for (const nested of await detectNestedLanguages(dir, rootLanguage)) {
+		if (nested.language === 'python') found.push(nested.dir)
+	}
+	return found
+}
+
+/**
+ * One result per nested Python project: `ok` when every check passes, `drift`
+ * naming each failing one otherwise. Folded into a single row because the
+ * project's own checks are `doctor -d <dir>`'s to report in full.
+ */
+export async function checkNestedPython(
+	dir: string,
+	rootLanguage: DetectedLanguage
+): Promise<CheckResult[]> {
+	const results: CheckResult[] = []
+	for (const nested of await nestedPythonProjects(dir, rootLanguage)) {
+		const checks = await runPythonChecks(path.join(dir, nested), { nestedIn: dir })
+		const failing = checks.filter((c) => c.status === 'drift' || c.status === 'missing')
+		const check = `Python (${nested})`
+		results.push(
+			failing.length === 0
+				? { check, status: 'ok', detail: `${nested} passes the Python checks` }
+				: {
+						check,
+						status: 'drift',
+						detail: `${nested}: ${failing.map((c) => `${c.check} (${c.detail})`).join('; ')}`,
+						hint: `Run \`npx @rtorcato/repo-tooling doctor --directory ${nested}\` for the full Python report, then \`fix --directory ${nested}\``,
+					}
+		)
+	}
+	return results
 }

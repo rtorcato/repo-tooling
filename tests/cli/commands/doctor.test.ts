@@ -1733,7 +1733,7 @@ describe('nextStepSuggestions', () => {
 		const lockfile = [{ check: 'lockfile', status: 'optional-missing' as const, detail: '' }]
 		expect(nextStepSuggestions(lockfile, 'js')[0]).toMatch(/fix lockfile/)
 		expect(nextStepSuggestions(lockfile, 'swift')[0]).toMatch(/fix swift-lockfile/)
-		expect(nextStepSuggestions(lockfile, 'python')).toEqual([])
+		expect(nextStepSuggestions(lockfile, 'python')[0]).toMatch(/fix python-lockfile/)
 		expect(nextStepSuggestions(lockfile, 'unknown')).toEqual([])
 	})
 

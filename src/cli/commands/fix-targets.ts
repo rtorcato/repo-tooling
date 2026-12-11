@@ -93,10 +93,12 @@ const PYTHON_FIX_TARGETS: Record<string, string> = {
 	mypy: 'mypy',
 	pytest: 'pytest',
 	'Python .gitignore': 'python-gitignore',
-	// `pyproject.toml` and `Python tests` are deliberately absent, for the same
-	// reason `Swift tests` is: the fix is content only the project can write
-	// (package metadata, actual tests). Their own hints say what to add.
-	// `lockfile` too — see the note at the top of src/languages/python/fixers.ts.
+	lockfile: 'python-lockfile',
+	uv: 'uv-lock',
+	// `pyproject.toml`, `Python tests` and `Python dev tools` are deliberately
+	// absent, for the same reason `Swift tests` is: the fix is content only the
+	// project can write (package metadata, actual tests, which tools it wants).
+	// Their own hints say what to add.
 }
 
 /** The same shadowing for the Perl module (#289). */
