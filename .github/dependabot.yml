@@ -16,6 +16,14 @@ updates:
     commit-message:
       prefix: chore
       include: scope
+    ignore:
+      # semantic-release 26 needs Node 26.13+ and pulls in beta plugins, but
+      # the ./semantic-release presets declare peer `semantic-release: ^25.0.0`
+      # and the generator writes ^25.0.0 into consumer repos. Hold majors until
+      # the peer range and generator move to 26 (and Node 26+) together (#1080).
+      - dependency-name: semantic-release
+        update-types:
+          - version-update:semver-major
     groups:
       # Runtime minor/patch. Grouped so react/react-dom move together, but NOT
       # auto-merged — these ship to consumers of a published package, so they
