@@ -48,6 +48,7 @@ describe('detectLanguage', () => {
 		['dist.ini', 'perl'],
 		['pyproject.toml', 'python'],
 		['setup.py', 'python'],
+		['go.mod', 'go'],
 	])('resolves %s to %s', async (marker, expected) => {
 		const dir = newTmpDir()
 		await fs.writeFile(join(dir, marker), '')
@@ -66,6 +67,20 @@ describe('detectLanguage', () => {
 		await fs.writeJson(join(dir, 'package.json'), { private: true, scripts: { docs: 'x' } })
 		await fs.writeFile(join(dir, 'Package.swift'), '')
 		expect(await detectLanguage(dir)).toBe('swift')
+	})
+
+	it('prefers go over a tooling-only package.json (#1093)', async () => {
+		const dir = newTmpDir()
+		await fs.writeJson(join(dir, 'package.json'), { private: true, scripts: { docs: 'x' } })
+		await fs.writeFile(join(dir, 'go.mod'), 'module example.com/x\n\ngo 1.26.0\n')
+		expect(await detectLanguage(dir)).toBe('go')
+	})
+
+	it('keeps js when package.json ships JS next to go.mod', async () => {
+		const dir = newTmpDir()
+		await fs.writeJson(join(dir, 'package.json'), { main: './index.js' })
+		await fs.writeFile(join(dir, 'go.mod'), 'module example.com/x\n')
+		expect(await detectLanguage(dir)).toBe('js')
 	})
 
 	it.each(['main', 'exports', 'bin'])(

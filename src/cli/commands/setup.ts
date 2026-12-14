@@ -37,7 +37,7 @@ export interface ProjectConfig {
 	 * `none` is a repo with no language stack (shell, Docker, docs): setup writes
 	 * only this file, so the repo can declare `rules` (#1010).
 	 */
-	language?: 'js' | 'swift' | 'perl' | 'python' | 'none'
+	language?: 'js' | 'swift' | 'perl' | 'python' | 'go' | 'none'
 	/** `cli` is Python-only: a package that also installs a command (#1089). */
 	projectType: 'library' | 'web-app' | 'node-api' | 'nextjs-app' | 'react-app' | 'cli'
 	typescript: {
@@ -330,12 +330,13 @@ export async function setupProject(options: SetupOptions) {
 					? `Swift ${config.projectType}`
 					: config.language === 'python'
 						? `Python ${config.projectType}`
-						: config.projectType
+						: config.language === 'go'
+							? `Go ${config.projectType}`
+							: config.projectType
 			console.log(chalk.cyan(`\n🛠️  Scaffolding ${shape} in ${targetDir}\n`))
 		}
-		// Swift and Python have their own toolchains; pnpm is for the JS path only.
-		const install =
-			!options.skipInstall && config.language !== 'swift' && config.language !== 'python'
+		// Swift, Python and Go have their own toolchains; pnpm is for the JS path only.
+		const install = !options.skipInstall && !nativeToolchain(config)
 		// Check before writing a file, so a missing pnpm leaves nothing half-done (#825).
 		if (install && !detectPnpmVersion()) {
 			console.error(chalk.red('\n❌ pnpm is not on PATH, and setup installs with it.'))
@@ -378,7 +379,7 @@ export async function setupProject(options: SetupOptions) {
 			// passes its own `pnpm check` out of the box (templates are written by
 			// hand and don't match biome/prettier whitespace).
 			await formatGeneratedFiles(config, targetDir)
-		} else if (config.language !== 'swift' && config.language !== 'python') {
+		} else if (!nativeToolchain(config)) {
 			// Formatting needs the installed formatter, so it was skipped above and
 			// `pnpm check` fails until it runs (#821).
 			const format =
@@ -415,7 +416,12 @@ export async function setupProject(options: SetupOptions) {
  * auditable before it's scaffoldable (Swift was, between #286 and #288). Both
  * the picker label and the gate below read from here, so the two can't drift.
  */
-const SCAFFOLDABLE: ReadonlyArray<LanguageModule['id']> = ['js', 'swift', 'python']
+const SCAFFOLDABLE: ReadonlyArray<LanguageModule['id']> = ['js', 'swift', 'python', 'go']
+
+/** A language with its own toolchain: no pnpm install, no JS formatter, no npm publish. */
+function nativeToolchain(config: ProjectConfig): boolean {
+	return config.language === 'swift' || config.language === 'python' || config.language === 'go'
+}
 
 /**
  * Ask which language this repo is, defaulting to whatever the target dir looks
@@ -504,6 +510,21 @@ async function promptForConfig(
 			},
 		])
 		return buildPresetConfig('swift-library', projectName)
+	}
+
+	// Go, for the same reason: one shape (`go-library`), so only the name is asked.
+	// A full import path (`github.com/acme/thing`) becomes the module path.
+	if (language.id === 'go') {
+		const { projectName } = await inquirer.prompt([
+			{
+				type: 'input',
+				name: 'projectName',
+				message: '📦 What is your module name (or full module path)?',
+				default: path.basename(targetDir),
+				validate: (input: string) => input.trim().length > 0 || 'Module name is required',
+			},
+		])
+		return buildPresetConfig('go-library', projectName)
 	}
 
 	// Python: the name and one real choice — a plain library or one that also
@@ -860,12 +881,7 @@ async function promptForConfig(
  * The generated job always declares `environment: release` (#785).
  */
 export function npmPublishFor(config: ProjectConfig): NpmPublishGuide | null {
-	if (
-		config.language === 'swift' ||
-		config.language === 'python' ||
-		config.projectType !== 'library' ||
-		!config.semanticRelease
-	)
+	if (nativeToolchain(config) || config.projectType !== 'library' || !config.semanticRelease)
 		return null
 	return npmPublishGuide({
 		name: config.projectName,
@@ -906,6 +922,14 @@ async function showNextSteps(config: ProjectConfig, targetDir: string) {
 			'🧪 Run tests with: uv run pytest',
 			'🔍 Lint and format with: uv run ruff check --fix && uv run ruff format',
 			'🔎 Type-check with: uv run mypy .',
+			'🪝 Enable the git hooks once per clone: git config core.hooksPath .githooks'
+		)
+	} else if (config.language === 'go') {
+		steps.push(
+			'🧪 Run tests with: go test -race ./...',
+			'🔍 Lint with: golangci-lint run (format with: gofmt -w .)',
+			'📦 Install golangci-lint v2 with: brew install golangci-lint',
+			'🏷️  Set the real module path if it is a placeholder: go mod edit -module github.com/OWNER/REPO',
 			'🪝 Enable the git hooks once per clone: git config core.hooksPath .githooks'
 		)
 	} else {
@@ -972,7 +996,7 @@ function collectSkippedFixSuggestions(config: ProjectConfig): string[] {
 	// Every suggestion below is a JS fix target (husky, biome, vitest…). On a
 	// Swift repo they'd all be wrong — `fix` doesn't even offer them there — so
 	// the Swift scaffold gets only the doctor line at the end.
-	if (config.language === 'swift' || config.language === 'python') {
+	if (nativeToolchain(config)) {
 		return ['Run `npx @rtorcato/repo-tooling doctor` any time to audit drift']
 	}
 	if (!config.gitHooks) {

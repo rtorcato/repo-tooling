@@ -1,7 +1,7 @@
 import path from 'node:path'
 import fs from 'fs-extra'
 
-export type DetectedLanguage = 'js' | 'swift' | 'perl' | 'python' | 'unknown'
+export type DetectedLanguage = 'js' | 'swift' | 'perl' | 'python' | 'go' | 'unknown'
 
 /**
  * Marker files that identify a repo's language, checked in order — first match
@@ -9,15 +9,17 @@ export type DetectedLanguage = 'js' | 'swift' | 'perl' | 'python' | 'unknown'
  * (#139, reaffirmed in #317 — the audit is root-only, but says so via
  * `detectNestedLanguages`). A dir with no marker → 'unknown' (base checks only).
  *
- * One exception to the order: `Package.swift` beats a `package.json` that ships
- * no JS (no `main`/`exports`/`bin`) — a Swift package whose root `package.json`
- * only drives its docs site is a Swift repo (#633).
+ * One exception to the order: `Package.swift` or `go.mod` beats a `package.json`
+ * that ships no JS (no `main`/`exports`/`bin`) — a Swift package or Go module
+ * whose root `package.json` only drives its docs site or tooling is a Swift or Go
+ * repo (#633, #1093).
  */
 const MARKERS: ReadonlyArray<[DetectedLanguage, readonly string[]]> = [
 	['js', ['package.json']],
 	['swift', ['Package.swift']],
 	['perl', ['cpanfile', 'Makefile.PL', 'dist.ini']],
 	['python', ['pyproject.toml', 'setup.py']],
+	['go', ['go.mod']],
 ]
 
 /** True when `package.json` declares a JS entry point — the repo ships JS, not just tooling. */
@@ -39,8 +41,12 @@ async function declaresNoLanguage(dir: string): Promise<boolean> {
 
 export async function detectLanguage(dir: string): Promise<DetectedLanguage> {
 	if (await declaresNoLanguage(dir)) return 'unknown'
-	if ((await fs.pathExists(path.join(dir, 'Package.swift'))) && !(await shipsJs(dir)))
-		return 'swift'
+	for (const [language, marker] of [
+		['swift', 'Package.swift'],
+		['go', 'go.mod'],
+	] as const) {
+		if ((await fs.pathExists(path.join(dir, marker))) && !(await shipsJs(dir))) return language
+	}
 	for (const [language, candidates] of MARKERS) {
 		for (const candidate of candidates) {
 			if (await fs.pathExists(path.join(dir, candidate))) return language
@@ -53,7 +59,7 @@ export async function detectLanguage(dir: string): Promise<DetectedLanguage> {
  * The language doctor/fix audit a repo as. Like `detectLanguage`, except a fresh
  * dir — nothing but dotfiles (`.git`, the lockfile) — is audited as JS, the
  * default `setup` scaffolds, so its full suite shows what is still to come. A
- * dir with real content and no marker (C++, Go, a README) stays 'unknown' and
+ * dir with real content and no marker (C++, Rust, a README) stays 'unknown' and
  * gets the base checks only (#632).
  */
 export async function detectAuditLanguage(dir: string): Promise<DetectedLanguage> {
