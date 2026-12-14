@@ -25,6 +25,12 @@ describe('renderGitHubWorkflow', () => {
 		expect(yaml).toContain('run: swift test')
 	})
 
+	it('defaults the token to read-only at the top level (#1103)', () => {
+		// Without it every job inherits the repo default, which can be read/write.
+		const yaml = renderGitHubWorkflow([SWIFT_JOB])
+		expect(yaml).toMatch(/\npermissions:\n {2}contents: read\n\njobs:\n/)
+	})
+
 	it('appends check-skip to every job and gates on the skip output', () => {
 		const yaml = renderGitHubWorkflow([SWIFT_JOB])
 		expect(yaml).toContain('needs: [build, check-skip]')

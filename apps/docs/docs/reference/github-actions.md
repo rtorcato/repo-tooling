@@ -291,6 +291,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Every generated ci.yml defaults the token to read-only (#1103).
+permissions:
+  contents: read
+
 jobs:
   check-skip:
     # ...the skip check the generator emits, unchanged
