@@ -29,7 +29,7 @@ export const PYTHON_FIXERS: Fixer[] = [
 		// Only ever creates the lockfile; an existing one is refreshed in place by uv.
 		riskLevel: 'safe-add',
 		async run({ targetDir }) {
-			if (!lockWithUv(targetDir)) {
+			if (!(await lockWithUv(targetDir))) {
 				throw new FixerAbort(
 					'uv-lock-failed',
 					'`uv lock` did not succeed',
