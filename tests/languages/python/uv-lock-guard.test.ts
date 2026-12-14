@@ -46,6 +46,13 @@ describe('uv lock write guard', () => {
 		expect(spawnSync).not.toHaveBeenCalled()
 	})
 
+	it('covers the workspace root lockfile, seen from a member', async () => {
+		const member = path.join(repo, 'packages', 'member')
+		await fs.ensureDir(member)
+		await expect(lockWithUv(member)).rejects.toMatchObject(refused)
+		expect(spawnSync).not.toHaveBeenCalled()
+	})
+
 	it('covers `fix uv-lock`', async () => {
 		const fixer = PYTHON_FIXERS.find((f) => f.target === 'uv-lock')
 		const run = fixer?.run({

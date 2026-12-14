@@ -265,10 +265,15 @@ export function pythonFileList(config: ProjectConfig): string[] {
  * disk, so this reports whether it worked and the caller prints the follow-up.
  *
  * uv writes `uv.lock` itself, so the symlink guard is applied here first; that
- * refusal does throw.
+ * refusal does throw. From a workspace member uv writes the workspace root's
+ * lockfile, so every parent's `uv.lock` is checked too (the guard passes the
+ * ones above the write root).
  */
 export async function lockWithUv(targetDir: string): Promise<boolean> {
-	await assertInsideWriteRoot(path.join(targetDir, 'uv.lock'))
+	for (let dir = path.resolve(targetDir); ; dir = path.dirname(dir)) {
+		await assertInsideWriteRoot(path.join(dir, 'uv.lock'))
+		if (dir === path.dirname(dir)) break
+	}
 	const result = spawnSync('uv', ['lock'], { cwd: targetDir, stdio: 'ignore' })
 	return result.status === 0
 }
