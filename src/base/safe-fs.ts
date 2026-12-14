@@ -40,10 +40,11 @@ function isInside(root: string, target: string): boolean {
 /**
  * Throw a `FixerAbort` when `dest` sits under the write root but resolves outside
  * it, because the file itself or one of its parent directories is a symlink.
+ * Call it directly before handing a path to an external process that writes it.
  */
 // ponytail: check-then-write, so a symlink swapped in between the two still wins.
 // Fine for a CLI the user runs by hand; open with O_NOFOLLOW per path segment if that changes.
-async function assertInsideWriteRoot(dest: string): Promise<void> {
+export async function assertInsideWriteRoot(dest: string): Promise<void> {
 	if (writeRoot === undefined) return
 	const target = path.resolve(dest)
 	if (!isInside(writeRoot, target)) return

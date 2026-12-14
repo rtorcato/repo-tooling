@@ -12,7 +12,7 @@
  */
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
-import fs from '../../base/safe-fs.js'
+import fs, { assertInsideWriteRoot } from '../../base/safe-fs.js'
 import type { ProjectConfig } from '../../cli/commands/setup.js'
 import { installAiSetup } from '../../cli/generators/agent-rules.js'
 import { generateEditorConfig } from '../../cli/generators/misc.js'
@@ -263,8 +263,12 @@ export function pythonFileList(config: ProjectConfig): string[] {
  * Resolve and lock the dependency set with uv. Best effort by design: a missing
  * uv or an offline machine must not fail a scaffold whose files are already on
  * disk, so this reports whether it worked and the caller prints the follow-up.
+ *
+ * uv writes `uv.lock` itself, so the symlink guard is applied here first; that
+ * refusal does throw.
  */
-export function lockWithUv(targetDir: string): boolean {
+export async function lockWithUv(targetDir: string): Promise<boolean> {
+	await assertInsideWriteRoot(path.join(targetDir, 'uv.lock'))
 	const result = spawnSync('uv', ['lock'], { cwd: targetDir, stdio: 'ignore' })
 	return result.status === 0
 }
@@ -308,7 +312,7 @@ export async function generatePythonProject(
 	// push green: generate it now when uv is here, say so when it isn't.
 	const locked =
 		(await fs.pathExists(path.join(targetDir, 'uv.lock'))) ||
-		(options.lock === true && lockWithUv(targetDir))
+		(options.lock === true && (await lockWithUv(targetDir)))
 
 	const workflowsDir = path.join(targetDir, '.github', 'workflows')
 	await fs.ensureDir(workflowsDir)
