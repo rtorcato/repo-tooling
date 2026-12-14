@@ -12,7 +12,8 @@ export type DetectedLanguage = 'js' | 'swift' | 'perl' | 'python' | 'kotlin' | '
  * One exception to the order: `Package.swift` or a Gradle Kotlin script beats a
  * `package.json` that ships no JS (no `main`/`exports`/`bin`) — a Swift package
  * whose root `package.json` only drives its docs site is a Swift repo (#633),
- * and the same goes for a Gradle build.
+ * and the same goes for a Gradle build. With no `package.json` at all, a Gradle
+ * script gets no priority: a Python or Perl repo with one keeps its language.
  */
 const GRADLE_MARKERS = ['settings.gradle.kts', 'build.gradle.kts'] as const
 
@@ -45,8 +46,10 @@ export async function detectLanguage(dir: string): Promise<DetectedLanguage> {
 	if (await declaresNoLanguage(dir)) return 'unknown'
 	if ((await fs.pathExists(path.join(dir, 'Package.swift'))) && !(await shipsJs(dir)))
 		return 'swift'
-	for (const marker of GRADLE_MARKERS) {
-		if ((await fs.pathExists(path.join(dir, marker))) && !(await shipsJs(dir))) return 'kotlin'
+	if ((await fs.pathExists(path.join(dir, 'package.json'))) && !(await shipsJs(dir))) {
+		for (const marker of GRADLE_MARKERS) {
+			if (await fs.pathExists(path.join(dir, marker))) return 'kotlin'
+		}
 	}
 	for (const [language, candidates] of MARKERS) {
 		for (const candidate of candidates) {

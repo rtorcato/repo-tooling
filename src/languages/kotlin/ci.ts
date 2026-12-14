@@ -27,6 +27,9 @@ export function kotlinGithubJobs(): CiJob[] {
 
       - name: 🐘 Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+        with:
+          # The open-source cache. The default, 'enhanced', is proprietary.
+          cache-provider: basic
 
       - name: 🏗️  Build, lint and test
         run: ./gradlew build`,

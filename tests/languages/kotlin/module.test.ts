@@ -74,6 +74,16 @@ describe('detection', () => {
 		expect(await detectLanguage(dir)).toBe('js')
 	})
 
+	it.each([
+		['pyproject.toml', 'python'],
+		['cpanfile', 'perl'],
+		['Package.swift', 'swift'],
+	])('with no package.json, %s beats a Gradle script', async (marker, language) => {
+		await write('build.gradle.kts', '')
+		await write(marker, '')
+		expect(await detectLanguage(dir)).toBe(language)
+	})
+
 	it('respects a declared language of none', async () => {
 		await write('settings.gradle.kts', '')
 		await write('.repo-tooling.json', '{"record":{"config":{"language":"none"}}}')
@@ -168,6 +178,7 @@ describe('fix', () => {
 		expect(workflow).toMatch(/gradle\/actions\/setup-gradle@[0-9a-f]{40}/)
 		expect(workflow).toMatch(/actions\/setup-java@[0-9a-f]{40}/)
 		expect(workflow).toContain("java-version: '21'")
+		expect(workflow).toContain('cache-provider: basic')
 	})
 
 	it('builds before CodeQL analyses Kotlin, and only then', () => {
