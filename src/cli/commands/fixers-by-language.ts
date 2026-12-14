@@ -1,5 +1,6 @@
 import { BASE_FIXERS, type Fixer } from '../../base/fixers.js'
 import { FIXERS } from '../../languages/js/fixers.js'
+import { KOTLIN_FIXERS } from '../../languages/kotlin/fixers.js'
 import { PERL_FIXERS } from '../../languages/perl/fixers.js'
 import { PYTHON_FIXERS } from '../../languages/python/fixers.js'
 import { SWIFT_FIXERS } from '../../languages/swift/fixers.js'
@@ -10,6 +11,7 @@ const LANGUAGE_FIXERS: Record<string, Fixer[]> = {
 	swift: SWIFT_FIXERS,
 	python: PYTHON_FIXERS,
 	perl: PERL_FIXERS,
+	kotlin: KOTLIN_FIXERS,
 }
 
 /**
@@ -29,4 +31,5 @@ export const ALL_FIXERS: Fixer[] = [
 	...SWIFT_FIXERS,
 	...PYTHON_FIXERS,
 	...PERL_FIXERS,
+	...KOTLIN_FIXERS,
 ]

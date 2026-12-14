@@ -67,6 +67,7 @@ const sidebars: SidebarsConfig = {
 				'reference/eslint',
 				'reference/github-actions',
 				'reference/jest',
+				'reference/kotlin',
 				'reference/nx',
 				'reference/oxlint',
 				'reference/perl',

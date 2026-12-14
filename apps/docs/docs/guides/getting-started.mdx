@@ -112,6 +112,8 @@ A universal baseline (`.editorconfig`, `.nvmrc`, `engines.node`, `knip.json`, `.
 The table above is the JavaScript/TypeScript question list. Picking **Swift** asks only for a package name and then scaffolds a SwiftPM library — SwiftLint, Periphery and `swift test` are the standard rather than options. See the [Swift guide](./swift.md).
 
 Python and Perl write nothing and point you at `doctor`. For **Python** that's now a full audit — Ruff, mypy, pytest, `.gitignore`, CI and git hooks on top of the language-agnostic checks, all fixable with `fix`; only the `setup` preset is still missing. See the [Python reference](../reference/python.md). Perl gets the language-agnostic checks (CI, CodeQL, Dependabot, GitHub repo settings) until its module lands — see [#139](https://github.com/rtorcato/repo-tooling/issues/139).
+
+Picking **Kotlin / Android** also writes nothing: `doctor` and `fix` audit an existing Gradle repo. See the [Kotlin reference](../reference/kotlin.md).
 :::
 
 ## Non-interactive setup (CI / scripts)

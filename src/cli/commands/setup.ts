@@ -37,7 +37,7 @@ export interface ProjectConfig {
 	 * `none` is a repo with no language stack (shell, Docker, docs): setup writes
 	 * only this file, so the repo can declare `rules` (#1010).
 	 */
-	language?: 'js' | 'swift' | 'perl' | 'python' | 'none'
+	language?: 'js' | 'swift' | 'perl' | 'python' | 'kotlin' | 'none'
 	/** `cli` is Python-only: a package that also installs a command (#1089). */
 	projectType: 'library' | 'web-app' | 'node-api' | 'nextjs-app' | 'react-app' | 'cli'
 	typescript: {
@@ -297,6 +297,9 @@ export async function setupProject(options: SetupOptions) {
 		if (config === null) return
 		// Also covers --config and the Swift wizard, which never ask.
 		if (options.aiSetup === false) config.aiSetup = false
+		// `--config` can name a language with no scaffolder; falling through would
+		// write a package.json into a Gradle repo.
+		if (config.language === 'kotlin') return explainNotScaffoldable(LANGUAGES.kotlin)
 
 		if (dryRun) {
 			const files = computeFileList(config)

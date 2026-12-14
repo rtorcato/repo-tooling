@@ -16,6 +16,8 @@ import {
 	findNpmPublishJob,
 	NPM_OIDC_CHECK,
 } from '../../languages/js/npm-trust.js'
+import { runKotlinChecks } from '../../languages/kotlin/checks.js'
+import { renderKotlinWorkflow } from '../../languages/kotlin/ci.js'
 import { PERL_GIT_HOOKS, runPerlChecks } from '../../languages/perl/checks.js'
 import { readPerlProject, renderPerlWorkflow } from '../../languages/perl/ci.js'
 import {
@@ -590,7 +592,7 @@ async function runChecks(
 				status: 'ok',
 				detail: languageModule
 					? `detected ${languageModule.label} — running language-agnostic checks; ${languageModule.label}-specific checks land with its module`
-					: 'no language marker (package.json, Package.swift, pyproject.toml, cpanfile, …) — running language-agnostic checks only',
+					: 'no language marker (package.json, Package.swift, pyproject.toml, cpanfile, settings.gradle.kts, …) — running language-agnostic checks only',
 			},
 			// hooks: null — guessing a hook convention would nag every repo with a
 			// fix target that doesn't exist.
@@ -679,6 +681,28 @@ async function runChecks(
 				codeqlLanguages: languageModule.codeqlLanguages,
 			})),
 			...(await runPerlChecks(targetDir)),
+		]
+		return applyExceptions(demoteDeclined(results, lock), lock)
+	}
+
+	// Kotlin suite (#1090): base checks plus the module's own. No hooks profile:
+	// the module ships no git hooks, so there is no fix target to nag about.
+	if (languageModule.id === 'kotlin') {
+		const results: CheckResult[] = [
+			{
+				check: 'language',
+				status: 'ok',
+				detail: 'detected Kotlin/Android (settings.gradle.kts / build.gradle.kts)',
+			},
+			...(await runBaseChecks(targetDir, lock, {
+				hooks: null,
+				badges: { audience: 'public', fixTarget: null },
+				presetWorkflow: renderKotlinWorkflow(),
+				language,
+				offline,
+				codeqlLanguages: languageModule.codeqlLanguages,
+			})),
+			...(await runKotlinChecks(targetDir)),
 		]
 		return applyExceptions(demoteDeclined(results, lock), lock)
 	}

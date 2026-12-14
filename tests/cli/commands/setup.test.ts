@@ -845,7 +845,8 @@ describe('setup language prompt', () => {
 			await setupProject({ directory: dir, skipInstall: true })
 			const question = languageQuestion(spy)
 			const choices = question.choices as Array<{ name: string; value: string }>
-			expect(choices.map((c) => c.value)).toEqual(['js', 'swift', 'python', 'perl'])
+			expect(choices.map((c) => c.value)).toEqual(['js', 'swift', 'python', 'perl', 'kotlin'])
+			expect(choices.find((c) => c.value === 'kotlin')?.name).toMatch(/no setup preset yet/)
 			expect(choices.find((c) => c.value === 'js')?.name).toBe('JavaScript/TypeScript')
 			// Swift (#288) and Python (#1089) are fully scaffoldable, so they get a bare label like JS.
 			expect(choices.find((c) => c.value === 'swift')?.name).toBe('Swift')

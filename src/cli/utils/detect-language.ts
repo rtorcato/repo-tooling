@@ -1,7 +1,7 @@
 import path from 'node:path'
 import fs from 'fs-extra'
 
-export type DetectedLanguage = 'js' | 'swift' | 'perl' | 'python' | 'unknown'
+export type DetectedLanguage = 'js' | 'swift' | 'perl' | 'python' | 'kotlin' | 'unknown'
 
 /**
  * Marker files that identify a repo's language, checked in order — first match
@@ -9,15 +9,19 @@ export type DetectedLanguage = 'js' | 'swift' | 'perl' | 'python' | 'unknown'
  * (#139, reaffirmed in #317 — the audit is root-only, but says so via
  * `detectNestedLanguages`). A dir with no marker → 'unknown' (base checks only).
  *
- * One exception to the order: `Package.swift` beats a `package.json` that ships
- * no JS (no `main`/`exports`/`bin`) — a Swift package whose root `package.json`
- * only drives its docs site is a Swift repo (#633).
+ * One exception to the order: `Package.swift` or a Gradle Kotlin script beats a
+ * `package.json` that ships no JS (no `main`/`exports`/`bin`) — a Swift package
+ * whose root `package.json` only drives its docs site is a Swift repo (#633),
+ * and the same goes for a Gradle build.
  */
+const GRADLE_MARKERS = ['settings.gradle.kts', 'build.gradle.kts'] as const
+
 const MARKERS: ReadonlyArray<[DetectedLanguage, readonly string[]]> = [
 	['js', ['package.json']],
 	['swift', ['Package.swift']],
 	['perl', ['cpanfile', 'Makefile.PL', 'dist.ini']],
 	['python', ['pyproject.toml', 'setup.py']],
+	['kotlin', GRADLE_MARKERS],
 ]
 
 /** True when `package.json` declares a JS entry point — the repo ships JS, not just tooling. */
@@ -41,6 +45,9 @@ export async function detectLanguage(dir: string): Promise<DetectedLanguage> {
 	if (await declaresNoLanguage(dir)) return 'unknown'
 	if ((await fs.pathExists(path.join(dir, 'Package.swift'))) && !(await shipsJs(dir)))
 		return 'swift'
+	for (const marker of GRADLE_MARKERS) {
+		if ((await fs.pathExists(path.join(dir, marker))) && !(await shipsJs(dir))) return 'kotlin'
+	}
 	for (const [language, candidates] of MARKERS) {
 		for (const candidate of candidates) {
 			if (await fs.pathExists(path.join(dir, candidate))) return language

@@ -257,7 +257,7 @@ export const CONFIG_SCHEMA = {
 	],
 	properties: {
 		projectName: { type: 'string', minLength: 1 },
-		language: { type: 'string', enum: ['js', 'swift', 'perl', 'python', 'none'] },
+		language: { type: 'string', enum: ['js', 'swift', 'perl', 'python', 'kotlin', 'none'] },
 		projectType: {
 			type: 'string',
 			enum: ['library', 'web-app', 'node-api', 'nextjs-app', 'react-app', 'cli'],
