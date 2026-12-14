@@ -18,7 +18,11 @@ import {
 } from '../../languages/js/npm-trust.js'
 import { PERL_GIT_HOOKS, runPerlChecks } from '../../languages/perl/checks.js'
 import { readPerlProject, renderPerlWorkflow } from '../../languages/perl/ci.js'
-import { PYTHON_GIT_HOOKS, runPythonChecks } from '../../languages/python/checks.js'
+import {
+	PYTHON_GIT_HOOKS,
+	checkNestedPython,
+	runPythonChecks,
+} from '../../languages/python/checks.js'
 import { readPyproject, renderPythonWorkflow } from '../../languages/python/ci.js'
 import { resolveLanguageModule } from '../../languages/registry.js'
 import { SWIFT_GIT_HOOKS, runSwiftChecks } from '../../languages/swift/checks.js'
@@ -509,6 +513,8 @@ async function runBaseChecks(
 	// this rides with the base suite rather than a module's (#428).
 	results.push(await checkCopiedAssets(dir))
 	results.push(await checkNestedLanguages(dir, opts.language))
+	// A Python package inside a JS (or other) repo is audited here, not skipped (#1089).
+	results.push(...(await checkNestedPython(dir, opts.language)))
 	results.push(await checkGitIdentity(root))
 	// The retrospective half (#557): commits already made with a bad identity.
 	results.push(await checkGitIdentityHistory(root))

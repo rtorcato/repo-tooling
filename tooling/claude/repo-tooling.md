@@ -55,7 +55,7 @@ npx @rtorcato/repo-tooling fix <target> --diff           # unified diff before c
 ## Scaffolding a new project
 
 ```bash
-# Quick: from a named preset (minimal | library | web-app | node-api | nextjs-app | react-app | swift-library | vite-plus | vite-plus-app)
+# Quick: from a named preset (minimal | library | web-app | node-api | nextjs-app | react-app | swift-library | python-library | python-cli | vite-plus | vite-plus-app)
 # --yes skips the interactive file-list review; without it, a terminal lets you deselect.
 npx @rtorcato/repo-tooling setup --preset library -d ./acme-lib --skip-install --yes
 

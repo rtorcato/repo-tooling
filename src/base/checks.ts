@@ -35,7 +35,11 @@ export async function checkNestedLanguages(
 	rootLanguage: DetectedLanguage
 ): Promise<CheckResult> {
 	const check = 'Monorepo'
-	const nested = await detectNestedLanguages(dir, rootLanguage)
+	// A Python project beside a JS (or Swift/Perl) root *is* audited — by
+	// `checkNestedPython`, one row each (#1089) — so it isn't listed as skipped.
+	const nested = (await detectNestedLanguages(dir, rootLanguage)).filter(
+		(n) => !(n.language === 'python' && rootLanguage !== 'unknown')
+	)
 	if (nested.length === 0) {
 		return { check, status: 'ok', detail: 'single-language repo' }
 	}

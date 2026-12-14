@@ -51,7 +51,7 @@ describe('readPyproject', () => {
 })
 
 describe('pythonGithubJobs', () => {
-	const jobs = pythonGithubJobs({ pythonVersions: ['3.10', '3.13'] })
+	const jobs = pythonGithubJobs({ pythonVersions: ['3.10', '3.13'], uv: false })
 
 	it('lints, typechecks and tests', () => {
 		expect(jobs.map((j) => j.id)).toEqual(['lint', 'typecheck', 'test'])
@@ -79,7 +79,7 @@ describe('pythonGithubJobs', () => {
 })
 
 describe('renderPythonWorkflow', () => {
-	const workflow = renderPythonWorkflow({ pythonVersions: ['3.11', '3.13'] })
+	const workflow = renderPythonWorkflow({ pythonVersions: ['3.11', '3.13'], uv: false })
 
 	it('wraps the jobs in the shared skeleton', () => {
 		expect(workflow).toContain('check-skip:')
@@ -96,7 +96,7 @@ describe('renderPythonWorkflow', () => {
 })
 
 describe('renderPythonGitLabCI', () => {
-	const ci = renderPythonGitLabCI({ pythonVersions: ['3.10', '3.13'] })
+	const ci = renderPythonGitLabCI({ pythonVersions: ['3.10', '3.13'], uv: false })
 
 	it('pins the image to the newest supported interpreter', () => {
 		expect(ci).toContain('image: python:3.13')
@@ -109,5 +109,51 @@ describe('renderPythonGitLabCI', () => {
 	it('runs ruff and pytest', () => {
 		expect(ci).toContain('ruff check')
 		expect(ci).toContain('- pytest')
+	})
+})
+
+describe('uv-managed repos (#1089)', () => {
+	it('detects uv from the lockfile, [tool.uv] or a PEP 735 dependency group', () => {
+		expect(parsePyproject('[project]\nname = "x"\n').uv).toBe(false)
+		expect(parsePyproject('[project]\nname = "x"\n', true).uv).toBe(true)
+		expect(parsePyproject('[tool.uv]\nmanaged = true\n').uv).toBe(true)
+		expect(parsePyproject('[dependency-groups]\ndev = ["pytest"]\n').uv).toBe(true)
+	})
+
+	it('reads uv.lock off disk', async () => {
+		const dir = newTmpDir()
+		await fs.writeFile(join(dir, 'pyproject.toml'), '[project]\nname = "x"\n')
+		expect((await readPyproject(dir)).uv).toBe(false)
+		await fs.writeFile(join(dir, 'uv.lock'), 'version = 1\n')
+		expect((await readPyproject(dir)).uv).toBe(true)
+	})
+
+	it('installs with setup-uv and runs every tool through uv run', () => {
+		const workflow = renderPythonWorkflow({ pythonVersions: ['3.10', '3.13'], uv: true })
+		expect(workflow).toContain('astral-sh/setup-uv@')
+		expect(workflow).toContain('uv sync --locked')
+		for (const cmd of [
+			'uv run ruff check',
+			'uv run ruff format --check',
+			'uv run mypy .',
+			'uv run pytest',
+		]) {
+			expect(workflow).toContain(cmd)
+		}
+		// The matrix still drives the interpreter, through setup-uv.
+		expect(workflow).toContain("python-version: '${{ matrix.python-version }}'")
+		expect(workflow).not.toContain('pip install')
+	})
+
+	it('keeps the pip flow for a repo that is not on uv', () => {
+		const workflow = renderPythonWorkflow({ pythonVersions: ['3.10', '3.13'], uv: false })
+		expect(workflow).toContain('pip install')
+		expect(workflow).not.toContain('setup-uv')
+	})
+
+	it('runs GitLab on uv’s own image', () => {
+		const ci = renderPythonGitLabCI({ pythonVersions: ['3.10', '3.13'], uv: true })
+		expect(ci).toContain('ghcr.io/astral-sh/uv:python3.13')
+		expect(ci).toContain('uv run pytest')
 	})
 })

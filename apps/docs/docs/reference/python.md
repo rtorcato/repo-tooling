@@ -1,38 +1,61 @@
 ---
 title: Python
-description: Ruff, mypy and pytest configs, plus the Python checks doctor runs on a pyproject.toml repo.
+description: Scaffold a uv-managed Python package, and the Ruff, mypy and pytest checks doctor runs on a pyproject.toml repo.
 ---
 
-:::note Partial support
-Python is a partial language module: see the [supported stack](../guides/supported-stack.md). `doctor` and `fix` work, with no `setup` preset and no guarantees.
-:::
+Python is a first-class language module: see the [supported stack](../guides/supported-stack.md). `setup` scaffolds a package, and `doctor` and `fix` audit and repair one.
 
-`doctor` and `fix` detect a Python repo from `pyproject.toml` (or a legacy `setup.py`) and layer Python-specific checks on top of the language-agnostic ones (CI, CodeQL, Dependabot, GitHub repo settings).
+The standard here is **uv for the environment and lockfile, Ruff for lint *and* format, mypy for types, pytest for tests**, on a `src/` layout.
 
-The standard here is **Ruff for lint *and* format, mypy for types, pytest for tests** — four tools' worth of coverage from three configs.
+## Scaffold a package
 
-:::note No `python-library` preset yet
-`setup --preset` has no Python entry, so this is an audit-and-fix module: point it at an existing repo. Scaffolding a package from scratch is follow-up work, and it's why there's no `python-lockfile` fix target either.
-:::
+```bash
+npx @rtorcato/repo-tooling setup --preset python-library -d ./my-lib --yes
+npx @rtorcato/repo-tooling setup --preset python-cli     -d ./my-tool --yes
+```
+
+`python-cli` is the library plus a `[project.scripts]` entry point and a `cli.py` with a `main()`. Both write:
+
+- `pyproject.toml` (PEP 621 metadata, `requires-python = ">=3.10"`, a uv `[dependency-groups]` dev group with ruff, mypy and pytest, a hatchling build)
+- `src/<package>/` with `py.typed`, and a `tests/` file that passes
+- `ruff.toml`, `mypy.ini`, `pytest.ini`, a Python `.gitignore` and an `.editorconfig` section
+- `.github/workflows/ci.yml` running Ruff, mypy and pytest through `uv run`, Dependabot on the `uv` ecosystem, CodeQL, and `.githooks/`
+- the usual README and AI agent files, and `.repo-tooling.json`
+
+When uv is on `PATH`, setup also runs `uv lock` to write `uv.lock`. It is skipped with `--skip-install`, or when uv is missing or offline; setup then tells you to run `uv sync` and commit the lockfile, because CI installs with `uv sync --locked`. A `pyproject.toml` that already exists is left untouched, and nothing is scaffolded under `src/` or `tests/` for it. There is no release workflow: publishing to PyPI is out of scope.
 
 ## Checks
 
 | Check | Status when absent | Fix target |
 |---|---|---|
 | `pyproject.toml` | `missing` | — (package metadata you write) |
+| uv | `optional-missing` | `uv-lock` |
 | Ruff | `missing` | `ruff` |
 | mypy | `missing` | `mypy` |
 | pytest | `missing` | `pytest` |
+| Python dev tools | `optional-missing` | — (`uv add --dev ruff mypy pytest`) |
 | Python .gitignore | `missing` | `python-gitignore` |
 | Python tests | `missing` | — (write tests, or `python-ci`) |
 | Git hooks | `optional-missing` | `python-git-hooks` |
 | Pre-push hook | `optional-missing` | `python-git-hooks` |
+| lockfile | `optional-missing` | `python-lockfile` |
+| Python (`<dir>`) | `drift` | — (see below) |
 
 `pyproject.toml` is checked for two things no tool infers for you: a `[project]` table (or Poetry's `[tool.poetry]`), and a `requires-python` floor. Without the floor, pip installs the package on an interpreter it cannot run on and the failure lands on the user at import time. There's no fixer — that content is the project's own metadata.
 
 `Python tests` has two halves: a suite must exist (`tests/`, `test/`, or a root-level `test_*.py`), and some pipeline (`.github/workflows/*` or `.gitlab-ci.yml`) must actually run `pytest`. A `tests/` directory nothing executes reads as covered, which is worse than having none.
 
 Each tool config is accepted in any of its standard homes — `ruff.toml`, `mypy.ini`, `pytest.ini`, `setup.cfg`, `tox.ini`, or the matching `[tool.*]` table in `pyproject.toml`. A repo that already configures them in `pyproject.toml` passes untouched.
+
+`uv` is `ok` with a committed `uv.lock`, `drift` when uv is configured (`[tool.uv]` or a `[dependency-groups]` table) but nothing is locked, `ok` for a Poetry project, and `optional-missing` otherwise: pip and requirements files keep working, uv is the recommendation. `Python dev tools` looks for ruff, mypy and pytest in `pyproject.toml`, the requirements files and `uv.lock`, so CI and every contributor share one version of each.
+
+`python-lockfile` records the `python-library` config, or `python-cli` when `pyproject.toml` declares `[project.scripts]`.
+
+## Python inside a JS repo
+
+A pnpm workspace can hold a Python package (a `pyproject.toml` at the root beside `package.json`, or one or two levels down). `doctor` audits each one and reports a `Python (<dir>)` row: `ok`, or `drift` naming the failing checks. CI is judged at the repo root, where the workflows live, and the root `.gitignore` is not re-checked. Run `doctor --directory <dir>` for the full Python report, and `fix --directory <dir>` to repair it.
+
+Dependabot gets a block for each nested project too: `uv` where `uv.lock` is committed, `pip` otherwise. `fix dependabot` writes them and `doctor` flags a config without them.
 
 ## Configs
 
@@ -151,18 +174,17 @@ npx @rtorcato/repo-tooling fix python-gitlab-ci   # .gitlab-ci.yml
 | `typecheck` | installs the project, then `mypy .` |
 | `test` | `pytest`, matrixed over the supported interpreters |
 
-The typecheck job installs the project (`pip install -e .`) before running mypy — against bare source, mypy reports every third-party import as missing.
+A uv-managed repo (a `uv.lock`, `[tool.uv]` or `[dependency-groups]`) gets `astral-sh/setup-uv`, `uv sync --locked` and `uv run <tool>` in every job, so CI runs the versions the lockfile pins. Any other repo keeps the pip flow: the typecheck job installs the project (`pip install -e .`) before running mypy, because against bare source mypy reports every third-party import as missing.
 
 The test matrix is derived from `requires-python` in `pyproject.toml`: **two points, the declared floor and the newest release**, not every minor in between. Breaks show up at the ends of the range (a builtin removed in 3.10, a deprecation added in 3.13); the middle costs runner minutes to re-prove them absent. A repo declaring `requires-python = ">=3.13"` gets a single-entry matrix rather than a version that doesn't exist yet.
 
-CodeQL uses `language: python`, and Dependabot uses `package-ecosystem: pip` — both come from the language registry, so the shared `fix codeql` / `fix dependabot` targets do the right thing on a Python repo.
+CodeQL uses `language: python`, and Dependabot uses `package-ecosystem: uv` for a uv repo and `pip` otherwise — both come from the language registry, so the shared `fix codeql` / `fix dependabot` targets do the right thing on a Python repo.
 
 ### GitLab
 
-`.gitlab-ci.yml` runs `ruff` and `pytest` in the official `python:` image, pinned to the newest interpreter the repo supports. No matrix: GitLab's `parallel:matrix` needs a per-job image override, and a mirrored repo is a secondary pipeline — the version sweep lives on the GitHub side.
+`.gitlab-ci.yml` runs `ruff` and `pytest` in the official `python:` image (uv's own `ghcr.io/astral-sh/uv` image for a uv repo), pinned to the newest interpreter the repo supports. No matrix: GitLab's `parallel:matrix` needs a per-job image override, and a mirrored repo is a secondary pipeline — the version sweep lives on the GitHub side.
 
 ## What isn't covered yet
 
-- **Scaffolding.** No `setup --preset python-library`, so there's no `python-lockfile` fix target either — writing a fabricated set of JS tool choices into a Python repo's lockfile would be worse than `doctor` reporting it absent, which is true.
 - **README badges.** The check runs, but `fix badges` derives every URL from a package.json `name` + `repository`, which a Python repo hasn't got. `doctor` reports; you add them by hand.
 - **Release automation.** No PyPI publish workflow yet — unlike the Swift module, which checks for a tag-triggered release.

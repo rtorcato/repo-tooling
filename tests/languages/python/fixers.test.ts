@@ -7,6 +7,7 @@ import { FIXERS } from '../../../src/languages/js/fixers.js'
 import { checkPythonGitignore, runPythonChecks } from '../../../src/languages/python/checks.js'
 import { PYTHON_FIXERS } from '../../../src/languages/python/fixers.js'
 import { ensurePythonGitignore } from '../../../src/languages/python/gitignore.js'
+import { getFixTargetForCheck } from '../../../src/cli/commands/fix-targets.js'
 import { SWIFT_FIXERS } from '../../../src/languages/swift/fixers.js'
 import { useTmpDir } from '../../helpers/tmp-dir.js'
 
@@ -61,13 +62,11 @@ describe('python fixers', () => {
 		// `language` and `Monorepo` are informational. `Git identity` is unfixable
 		// by design (#328) — only the operator knows their own address. `README
 		// badges` needs a package.json to build from, which a
-		// Python repo hasn't got. `lockfile` has no Python preset to record yet
-		// (see the note atop src/languages/python/fixers.ts). `pyproject.toml` and
+		// Python repo hasn't got. `pyproject.toml`, `Python dev tools` and
 		// `Python tests` are content only the project can write. `Release gate` and
 		// `Release environment` (#429) are covered by the base `release-environment` fixer.
 		expect(uncovered).toEqual([
 			'language',
-			'lockfile',
 			'Monorepo',
 			'Git identity',
 			'Git author history',
@@ -83,6 +82,7 @@ describe('python fixers', () => {
 			'Repository metadata',
 			'README badges',
 			'pyproject.toml',
+			'Python dev tools',
 			'Python tests',
 		])
 	})
@@ -174,5 +174,36 @@ describe('ensurePythonGitignore', () => {
 		const dir = newTmpDir()
 		await fs.writeFile(join(dir, '.gitignore'), '__pycache__/\n.venv/\n.pytest_cache/\n')
 		expect(await ensurePythonGitignore(dir)).toEqual([])
+	})
+})
+
+describe('python-lockfile and uv-lock (#1089)', () => {
+	const fixer = (target: string) => {
+		const found = PYTHON_FIXERS.find((f) => f.target === target)
+		if (!found) throw new Error(`no ${target} fixer`)
+		return found
+	}
+
+	it('python-lockfile records the library preset', async () => {
+		const dir = await pythonRepo(newTmpDir())
+		await fixer('python-lockfile').run({ targetDir: dir } as never)
+		const lock = await fs.readJson(join(dir, '.repo-tooling.json'))
+		expect(lock.record.config).toMatchObject({ language: 'python', projectType: 'library' })
+	})
+
+	it('python-lockfile records the cli preset when pyproject declares scripts', async () => {
+		const dir = newTmpDir()
+		await fs.writeFile(
+			join(dir, 'pyproject.toml'),
+			'[project]\nrequires-python = ">=3.10"\n[project.scripts]\ntool = "tool:main"\n'
+		)
+		await fixer('python-lockfile').run({ targetDir: dir } as never)
+		const lock = await fs.readJson(join(dir, '.repo-tooling.json'))
+		expect(lock.record.config.projectType).toBe('cli')
+	})
+
+	it('doctor suggests both for a Python repo', () => {
+		expect(getFixTargetForCheck('lockfile', 'python')).toBe('python-lockfile')
+		expect(getFixTargetForCheck('uv', 'python')).toBe('uv-lock')
 	})
 })

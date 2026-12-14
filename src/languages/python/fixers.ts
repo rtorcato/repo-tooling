@@ -1,23 +1,62 @@
 /**
  * Python language module — fixers (#290). One per check in ./checks.ts.
  *
- * ponytail: no `python-lockfile` fixer. Swift's writes the config that
- * `setup --preset swift-library` would have produced, and there is no
- * `python-library` preset yet (the Swift one landed in its own issue, #288).
- * Inventing a ProjectConfig here just to have something to record would put a
- * fabricated set of JS tool choices in a Python repo's lockfile — worse than
- * doctor saying the lockfile is absent, which is true.
+ * `python-lockfile` records the config `setup --preset python-library` (or
+ * `python-cli`, when pyproject declares `[project.scripts]`) would have written —
+ * possible since #1089 added those presets. Before them there was no honest
+ * config to record, and a fabricated set of JS tool choices in a Python repo's
+ * lockfile would have been worse than doctor saying the lockfile is absent.
  */
 import path from 'node:path'
 import chalk from 'chalk'
 import fs from '../../base/safe-fs.js'
 import type { Fixer } from '../../base/fixers.js'
+import { FixerAbort } from '../../base/fixer-abort.js'
+import { buildPresetConfig } from '../../cli/commands/setup-presets.js'
 import { copyPreset } from '../../cli/utils/copy-preset.js'
+import { LOCKFILE_NAME, writeLockfile } from '../../cli/utils/lockfile.js'
 import { readPyproject, renderPythonGitLabCI, renderPythonWorkflow } from './ci.js'
 import { PYTHON_HOOKS_DIR, installPythonGitHooks } from './git-hooks.js'
 import { ensurePythonGitignore } from './gitignore.js'
+import { lockWithUv } from './scaffold.js'
 
 export const PYTHON_FIXERS: Fixer[] = [
+	{
+		target: 'uv-lock',
+		description: 'Resolve the dependencies and write uv.lock (runs `uv lock`)',
+		appliesTo: ['uv'],
+		outputs: ['uv.lock'],
+		// Only ever creates the lockfile; an existing one is refreshed in place by uv.
+		riskLevel: 'safe-add',
+		async run({ targetDir }) {
+			if (!lockWithUv(targetDir)) {
+				throw new FixerAbort(
+					'uv-lock-failed',
+					'`uv lock` did not succeed',
+					'Install uv (https://docs.astral.sh/uv/), check pyproject.toml, and run `uv lock` by hand'
+				)
+			}
+			return { filesWritten: ['uv.lock'] }
+		},
+	},
+	{
+		target: 'python-lockfile',
+		description: `Scaffold ${LOCKFILE_NAME} recording the Python tool choices`,
+		appliesTo: ['lockfile'],
+		outputs: [LOCKFILE_NAME],
+		riskLevel: 'safe-add',
+		canFixDrift: false,
+		async run({ targetDir }) {
+			// A Python repo has no package.json to infer from, so record what the
+			// matching preset would have written — the same config, minus the scaffolding.
+			const pyproject = (await fs.pathExists(path.join(targetDir, 'pyproject.toml')))
+				? await fs.readFile(path.join(targetDir, 'pyproject.toml'), 'utf-8')
+				: ''
+			const preset = /^\[project\.scripts\]/m.test(pyproject) ? 'python-cli' : 'python-library'
+			await writeLockfile(targetDir, buildPresetConfig(preset, path.basename(targetDir)))
+			return { filesWritten: [LOCKFILE_NAME] }
+		},
+	},
 	{
 		target: 'ruff',
 		description: 'Scaffold ruff.toml (lint + format — the linter and the formatter in one tool)',

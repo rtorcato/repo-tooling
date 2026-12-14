@@ -3,6 +3,7 @@ import path from 'node:path'
 import { pinActions } from '../../base/action-pins.js'
 import fs from '../../base/safe-fs.js'
 import { renderCodeQLWorkflow } from '../../base/ci.js'
+import { readPyproject } from '../../languages/python/ci.js'
 import { LANGUAGES } from '../../languages/registry.js'
 import { detectLanguage } from '../utils/detect-language.js'
 import { readEffectiveLockfile } from '../utils/extends.js'
@@ -75,16 +76,24 @@ ${manifest}  - package-ecosystem: github-actions
     commit-message:
       prefix: ci
       include: scope
-${containerBlock('docker', containers.docker)}${containerBlock('docker-compose', containers.compose)}`
+${containerBlock('docker', containers.docker)}${containerBlock('docker-compose', containers.compose)}${containerBlock('uv', containers.uv, 'chore')}${containerBlock('pip', containers.pip, 'chore')}`
 }
 
 /** Directories (Dependabot form, `/` = root) holding container files. */
 export interface ContainerEcosystems {
 	docker: string[]
 	compose: string[]
+	/**
+	 * Python projects living *beside* the repo's own language — a pnpm workspace
+	 * with a Python package in it (#1089). Dependabot only reads the manifest at
+	 * `/` for the root ecosystem, so each nested project needs its own block: `uv`
+	 * where a `uv.lock` is committed, `pip` otherwise.
+	 */
+	uv: string[]
+	pip: string[]
 }
 
-const NO_CONTAINERS: ContainerEcosystems = { docker: [], compose: [] }
+const NO_CONTAINERS: ContainerEcosystems = { docker: [], compose: [], uv: [], pip: [] }
 
 /**
  * A `docker` / `docker-compose` block (#1009). Deliberately ungrouped with a
@@ -92,7 +101,7 @@ const NO_CONTAINERS: ContainerEcosystems = { docker: [], compose: [] }
  * workflow (which only takes the dev-minor group and github-actions) leaves
  * them for a human.
  */
-function containerBlock(ecosystem: string, dirs: string[]): string {
+function containerBlock(ecosystem: string, dirs: string[], prefix = 'build'): string {
 	if (dirs.length === 0) return ''
 	const where =
 		dirs.length === 1
@@ -103,12 +112,22 @@ ${where}
     schedule:
       interval: monthly
     commit-message:
-      prefix: build
+      prefix: ${prefix}
       include: scope
 `
 }
 
-const CONTAINER_SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'vendor', 'coverage'])
+const CONTAINER_SKIP = new Set([
+	'node_modules',
+	'.git',
+	'dist',
+	'build',
+	'vendor',
+	'coverage',
+	'venv',
+	'site-packages',
+	'__pycache__',
+])
 const CONTAINER_MAX_DEPTH = 3
 const DOCKERFILE = /^(?:Dockerfile(?:\..+)?|.+\.Dockerfile)$/
 const COMPOSE = /^(?:docker-)?compose(?:\..+)?\.ya?ml$/
@@ -118,7 +137,10 @@ const COMPOSE = /^(?:docker-)?compose(?:\..+)?\.ya?ml$/
  * Dependabot's `docker` ecosystem needs the directory of each Dockerfile.
  */
 export async function detectContainerEcosystems(dir: string): Promise<ContainerEcosystems> {
-	const found: ContainerEcosystems = { docker: [], compose: [] }
+	const found: ContainerEcosystems = { docker: [], compose: [], uv: [], pip: [] }
+	// A Python repo's own manifest is the root ecosystem, already covered; only a
+	// project nested beside another language needs a block of its own.
+	const rootLanguage = await detectLanguage(dir)
 	async function walk(rel: string, depth: number): Promise<void> {
 		let entries: import('node:fs').Dirent[]
 		try {
@@ -129,6 +151,13 @@ export async function detectContainerEcosystems(dir: string): Promise<ContainerE
 		const where = rel === '' ? '/' : `/${rel.split(path.sep).join('/')}`
 		if (entries.some((e) => e.isFile() && DOCKERFILE.test(e.name))) found.docker.push(where)
 		if (entries.some((e) => e.isFile() && COMPOSE.test(e.name))) found.compose.push(where)
+		const nestedOrBeside = rel !== '' || rootLanguage !== 'python'
+		if (nestedOrBeside && rootLanguage !== 'unknown') {
+			if (entries.some((e) => e.isFile() && e.name === 'pyproject.toml')) {
+				const hasLock = entries.some((e) => e.isFile() && e.name === 'uv.lock')
+				;(hasLock ? found.uv : found.pip).push(where)
+			}
+		}
 		if (depth >= CONTAINER_MAX_DEPTH) return
 		for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
 			if (e.isDirectory() && !e.name.startsWith('.') && !CONTAINER_SKIP.has(e.name))
@@ -157,7 +186,11 @@ export const DEPENDABOT_CONFIG_PATHS = [
  */
 export async function dependabotEcosystemFor(dir: string): Promise<string | null> {
 	const language = await detectLanguage(dir)
-	return language === 'unknown' ? null : LANGUAGES[language].dependabotEcosystem
+	if (language === 'unknown') return null
+	// A uv-managed repo is updated by Dependabot's `uv` ecosystem, which also
+	// bumps uv.lock; `pip` can't see it (#1089).
+	if (language === 'python' && (await readPyproject(dir)).uv) return 'uv'
+	return LANGUAGES[language].dependabotEcosystem
 }
 
 /**
@@ -180,6 +213,8 @@ export function dependabotConfigDeltas(
 	for (const [name, dirs] of [
 		['docker', containers.docker],
 		['docker-compose', containers.compose],
+		['uv', containers.uv],
+		['pip', containers.pip],
 	] as const) {
 		const has = new RegExp(`package-ecosystem:\\s*["']?${name}["']?\\s*$`, 'm')
 		if (dirs.length > 0 && !has.test(content)) deltas.push(`missing \`${name}\` ecosystem`)

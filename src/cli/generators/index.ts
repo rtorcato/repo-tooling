@@ -1,6 +1,7 @@
 import fs from '../../base/safe-fs.js'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { generatePythonProject } from '../../languages/python/scaffold.js'
 import { generateSwiftProject } from '../../languages/swift/scaffold.js'
 import type { ProjectConfig } from '../commands/setup.js'
 import { installAiSetup } from './agent-rules.js'
@@ -31,7 +32,18 @@ import { generateBun } from './bun.js'
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
-export async function generateConfigs(config: ProjectConfig, targetDir: string) {
+export async function generateConfigs(
+	config: ProjectConfig,
+	targetDir: string,
+	options: { skipInstall?: boolean } = {}
+) {
+	// Python takes its own path (#1089), for the Swift reason: nothing below
+	// applies to a repo with no package.json. Locking resolves dependencies over
+	// the network, so it follows `--skip-install`.
+	if (config.language === 'python') {
+		return generatePythonProject(config, targetDir, { lock: !options.skipInstall })
+	}
+
 	// Swift takes its own path (#288) rather than opting out of each step below.
 	// Everything from here down is rooted in package.json — the file a Swift repo
 	// is defined by not having.
