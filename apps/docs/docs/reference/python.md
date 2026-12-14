@@ -22,7 +22,16 @@ npx @rtorcato/repo-tooling setup --preset python-cli     -d ./my-tool --yes
 - `.github/workflows/ci.yml` running Ruff, mypy and pytest through `uv run`, Dependabot on the `uv` ecosystem, CodeQL, and `.githooks/`
 - the usual README and AI agent files, and `.repo-tooling.json`. `AGENTS.md` and the Cursor and Copilot rules get a Python block (uv, Ruff, mypy, pytest) instead of the TS/JS one; `fix agents-md` or `fix ai` replaces a JS block written earlier. The Claude skill is the same in every repo
 
-When uv is on `PATH`, setup also runs `uv lock` to write `uv.lock`. It is skipped with `--skip-install`, or when uv is missing or offline; setup then tells you to run `uv sync` and commit the lockfile, because CI installs with `uv sync --locked`. A `pyproject.toml` that already exists is left untouched, and nothing is scaffolded under `src/` or `tests/` for it. There is no release workflow: publishing to PyPI is out of scope.
+When uv is on `PATH`, setup also runs `uv lock` to write `uv.lock`. It is skipped with `--skip-install`, or when uv is missing or offline; setup then tells you to run `uv sync` and commit the lockfile, because CI installs with `uv sync --locked`. There is no release workflow: publishing to PyPI is out of scope.
+
+### Over an existing `pyproject.toml`
+
+Setup keeps your manifest and scaffolds nothing under `src/`. It does two things so the CI it writes can pass:
+
+- adds whichever of ruff, mypy and pytest the `dev` dependency group lacks, without touching the rest of the file, then locks again
+- writes `tests/test_smoke.py`, a placeholder, when the repo has no tests (pytest fails when it collects nothing)
+
+A repo that is not on uv and installs from requirements files, one managed by Poetry, or a manifest with no `[project]` table keeps the pip flow instead: the manifest is not edited, and CI and Dependabot use pip.
 
 ## Checks
 

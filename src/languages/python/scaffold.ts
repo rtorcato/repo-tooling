@@ -20,6 +20,7 @@ import { writeReadmeUnlessPresent } from '../../cli/generators/readme.js'
 import { generateCodeQLWorkflow, generateDependabotConfig } from '../../cli/generators/security.js'
 import { copyPreset } from '../../cli/utils/copy-preset.js'
 import { LANGUAGES } from '../registry.js'
+import { hasTestFiles } from './checks.js'
 import { readPyproject, renderPythonWorkflow } from './ci.js'
 import { PYTHON_HOOKS_DIR, installPythonGitHooks } from './git-hooks.js'
 import { ensurePythonGitignore } from './gitignore.js'
@@ -51,6 +52,70 @@ export function pythonDistName(projectName: string): string {
 
 const isCli = (config: ProjectConfig): boolean => config.projectType === 'cli'
 
+/** What CI and the hooks run, so what the dev group has to declare. */
+const DEV_REQUIREMENTS = ['mypy>=1.13', 'pytest>=8', 'ruff>=0.8']
+
+const devArray = (requirements: string[]): string =>
+	requirements.map((r) => `\n    "${r}",`).join('')
+
+/**
+ * An existing pyproject.toml with whichever of ruff, mypy and pytest its `dev`
+ * group lacks. CI runs them with `uv run` after a plain `uv sync`, which installs
+ * that group and nothing else (#1113). Only ever inserts text, so everything
+ * already in the file survives.
+ *
+ * ponytail: line-based, not a TOML parser. It handles the `[dependency-groups]`
+ * table uv writes, not a root-level dotted `dependency-groups.dev` key.
+ */
+export function withDevTools(manifest: string): { manifest: string; added: string[] } {
+	const header = /^\[dependency-groups\][^\n]*(\n|$)/m.exec(manifest)
+	const bodyStart = header ? header.index + header[0].length : 0
+	const section = header ? (manifest.slice(bodyStart).split(/^\[/m)[0] ?? '') : ''
+	const dev = /^dev\s*=\s*\[/m.exec(section)
+	// The `dev` array runs to the next key in the table.
+	const declared = dev
+		? (section.slice(dev.index + dev[0].length).split(/^[\w-]+\s*=/m)[0] ?? '')
+		: ''
+	const missing = DEV_REQUIREMENTS.filter(
+		(r) => !new RegExp(`["']${r.split('>=')[0]}(?![\\w-])`).test(declared)
+	)
+	const added = missing.map((r) => r.split('>=')[0] ?? r)
+	if (missing.length === 0) return { manifest, added }
+
+	const insert = (at: number, text: string) => manifest.slice(0, at) + text + manifest.slice(at)
+	if (!header) {
+		const gap = manifest.endsWith('\n') ? '\n' : '\n\n'
+		const table = `${gap}[dependency-groups]\ndev = [${devArray(missing)}\n]\n`
+		return { manifest: manifest + table, added }
+	}
+	if (!dev) {
+		const newline = header[0].endsWith('\n') ? '' : '\n'
+		return { manifest: insert(bodyStart, `${newline}dev = [${devArray(missing)}\n]\n`), added }
+	}
+	const at = bodyStart + dev.index + dev[0].length
+	const multiline = /^\r?\n/.test(manifest.slice(at))
+	const items = multiline ? devArray(missing) : missing.map((r) => `"${r}", `).join('')
+	return { manifest: insert(at, items), added }
+}
+
+/**
+ * Whether the preset may run an existing manifest through uv. It needs a PEP 621
+ * `[project]` table that Poetry doesn't own, and a repo still installing from
+ * requirements files keeps its pip flow until it has adopted uv itself.
+ */
+async function canUseUv(targetDir: string, manifest: string): Promise<boolean> {
+	if (!/^\[project\]/m.test(manifest) || /^\[tool\.poetry\b/m.test(manifest)) return false
+	if (await fs.pathExists(path.join(targetDir, 'uv.lock'))) return true
+	if (/^\[(tool\.uv|dependency-groups)\b/m.test(manifest)) return true
+	const entries = await fs.readdir(targetDir)
+	return !entries.some((f) => /^requirements.*\.(txt|in)$/.test(f))
+}
+
+/** A repo with no tests makes pytest exit 5, which fails CI and the pre-push hook. */
+const SMOKE_TEST = `def test_smoke() -> None:
+    """Placeholder so pytest has something to run. Replace it with real tests."""
+`
+
 /**
  * `requires-python` and the shipped presets (`target-version = "py310"`,
  * `python_version = 3.10`) have to agree, or ruff and mypy would check the code
@@ -71,10 +136,7 @@ requires-python = ">=3.10"
 dependencies = []
 ${isCli(config) ? `\n[project.scripts]\n${dist} = "${pkg}.cli:main"\n` : ''}
 [dependency-groups]
-dev = [
-    "mypy>=1.13",
-    "pytest>=8",
-    "ruff>=0.8",
+dev = [${devArray(DEV_REQUIREMENTS)}
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -281,21 +343,35 @@ export async function lockWithUv(targetDir: string): Promise<boolean> {
 /**
  * Scaffold a uv-managed Python package. The Python arm of `generateConfigs`.
  *
- * Like the Swift scaffold, an existing manifest is source, not config: a
- * pyproject.toml already on disk is left byte-identical and nothing is
- * scaffolded under `src/` or `tests/` for a package it doesn't declare.
+ * Like the Swift scaffold, an existing manifest is source, not config: nothing is
+ * scaffolded under `src/` for a package it doesn't declare. It only gains the dev
+ * tools CI needs (see `withDevTools`), and a placeholder test if it has none.
  *
- * @returns whether `uv.lock` was generated, so the caller can say what's left to do.
+ * @returns whether this is a uv project, whether `uv.lock` is current, and the
+ * tools added to an existing manifest, so the caller can say what's left to do.
  */
 export async function generatePythonProject(
 	config: ProjectConfig,
 	targetDir: string,
 	options: { lock?: boolean } = {}
-): Promise<{ locked: boolean }> {
+): Promise<{ locked: boolean; uv: boolean; devToolsAdded: string[] }> {
 	const pkg = pythonPackageName(config.projectName)
 	const manifest = path.join(targetDir, 'pyproject.toml')
+	let useUv = true
+	let devToolsAdded: string[] = []
 
-	if (!(await fs.pathExists(manifest))) {
+	if (await fs.pathExists(manifest)) {
+		const existing = await fs.readFile(manifest, 'utf-8')
+		useUv = await canUseUv(targetDir, existing)
+		if (useUv) {
+			const result = withDevTools(existing)
+			devToolsAdded = result.added
+			if (devToolsAdded.length > 0) await fs.writeFile(manifest, result.manifest)
+		}
+		if (!(await hasTestFiles(targetDir))) {
+			await fs.outputFile(path.join(targetDir, 'tests', 'test_smoke.py'), SMOKE_TEST)
+		}
+	} else {
 		await fs.writeFile(manifest, pyproject(config, pkg))
 		const src = path.join(targetDir, 'src', pkg)
 		await fs.outputFile(path.join(src, '__init__.py'), initFile(config))
@@ -314,10 +390,11 @@ export async function generatePythonProject(
 	await fs.appendFile(path.join(targetDir, '.editorconfig'), PYTHON_EDITORCONFIG_SECTION)
 
 	// CI installs with `uv sync --locked`, so the lockfile is what makes the first
-	// push green: generate it now when uv is here, say so when it isn't.
-	const locked =
-		(await fs.pathExists(path.join(targetDir, 'uv.lock'))) ||
-		(options.lock === true && (await lockWithUv(targetDir)))
+	// push green: generate it now when uv is here, say so when it isn't. New dev
+	// tools make an existing lockfile stale, so that one is locked again.
+	const current =
+		devToolsAdded.length === 0 && (await fs.pathExists(path.join(targetDir, 'uv.lock')))
+	const locked = current || (useUv && options.lock === true && (await lockWithUv(targetDir)))
 
 	const workflowsDir = path.join(targetDir, '.github', 'workflows')
 	await fs.ensureDir(workflowsDir)
@@ -329,7 +406,7 @@ export async function generatePythonProject(
 	if (config.gitHooks) await installPythonGitHooks(targetDir)
 
 	if (config.securityAutomation) {
-		await generateDependabotConfig(targetDir, 'uv')
+		await generateDependabotConfig(targetDir, useUv ? 'uv' : 'pip')
 		await generateCodeQLWorkflow(targetDir, LANGUAGES.python.codeqlLanguages)
 	}
 
@@ -337,5 +414,5 @@ export async function generatePythonProject(
 	await writeReadmeUnlessPresent(path.join(targetDir, 'README.md'), readme(config, pkg))
 
 	if (config.aiSetup) await installAiSetup(targetDir)
-	return { locked }
+	return { locked, uv: useUv, devToolsAdded }
 }
