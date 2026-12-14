@@ -276,7 +276,7 @@ async function ciFiles(dir: string): Promise<string[]> {
 }
 
 /** `tests/`, `test/`, or a root-level `test_*.py` — the three layouts pytest finds. */
-export async function hasTestFiles(dir: string): Promise<string | null> {
+async function hasTestFiles(dir: string): Promise<string | null> {
 	for (const candidate of ['tests', 'test']) {
 		if (await fs.pathExists(path.join(dir, candidate))) return `${candidate}/`
 	}

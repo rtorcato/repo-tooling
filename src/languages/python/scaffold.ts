@@ -20,7 +20,6 @@ import { writeReadmeUnlessPresent } from '../../cli/generators/readme.js'
 import { generateCodeQLWorkflow, generateDependabotConfig } from '../../cli/generators/security.js'
 import { copyPreset } from '../../cli/utils/copy-preset.js'
 import { LANGUAGES } from '../registry.js'
-import { hasTestFiles } from './checks.js'
 import { readPyproject, renderPythonWorkflow } from './ci.js'
 import { PYTHON_HOOKS_DIR, installPythonGitHooks } from './git-hooks.js'
 import { ensurePythonGitignore } from './gitignore.js'
@@ -64,17 +63,22 @@ const devArray = (requirements: string[]): string =>
  * that group and nothing else (#1113). Only ever inserts text, so everything
  * already in the file survives.
  *
- * ponytail: line-based, not a TOML parser. It handles the `[dependency-groups]`
- * table uv writes, not a root-level dotted `dependency-groups.dev` key.
+ * ponytail: line-based, not a TOML parser. It edits the `[dependency-groups]`
+ * table and leaves a dotted or inline `dependency-groups` key alone, since a
+ * table next to one would define it twice.
  */
 export function withDevTools(manifest: string): { manifest: string; added: string[] } {
-	const header = /^\[dependency-groups\][^\n]*(\n|$)/m.exec(manifest)
+	if (/^[ \t]*dependency-groups[ \t]*[.=]/m.test(manifest)) return { manifest, added: [] }
+	// TOML lets headers and keys be indented; missing one writes it a second time.
+	const header = /^[ \t]*\[[ \t]*dependency-groups[ \t]*\][^\n]*(\n|$)/m.exec(manifest)
 	const bodyStart = header ? header.index + header[0].length : 0
-	const section = header ? (manifest.slice(bodyStart).split(/^\[/m)[0] ?? '') : ''
-	const dev = /^dev\s*=\s*\[/m.exec(section)
+	const section = header ? (manifest.slice(bodyStart).split(/^[ \t]*\[/m)[0] ?? '') : ''
+	const dev = /^[ \t]*["']?dev["']?\s*=\s*\[/m.exec(section)
 	// The `dev` array runs to the next key in the table.
 	const declared = dev
-		? (section.slice(dev.index + dev[0].length).split(/^[\w-]+\s*=/m)[0] ?? '')
+		? (section
+				.slice(dev.index + dev[0].length)
+				.split(/^[ \t]*(?:[\w-]+|"[^"\n]*"|'[^'\n]*')\s*=/m)[0] ?? '')
 		: ''
 	const missing = DEV_REQUIREMENTS.filter(
 		(r) => !new RegExp(`["']${r.split('>=')[0]}(?![\\w-])`).test(declared)
@@ -99,16 +103,30 @@ export function withDevTools(manifest: string): { manifest: string; added: strin
 }
 
 /**
- * Whether the preset may run an existing manifest through uv. It needs a PEP 621
- * `[project]` table that Poetry doesn't own, and a repo still installing from
- * requirements files keeps its pip flow until it has adopted uv itself.
+ * Whether an existing manifest runs through uv: CI, Dependabot, the lockfile and
+ * the dev-group edit all follow this. A repo already on uv stays on it (a
+ * workspace root has no `[project]`). Otherwise uv takes over only a PEP 621
+ * project that neither Poetry nor requirements files install.
  */
-async function canUseUv(targetDir: string, manifest: string): Promise<boolean> {
-	if (!/^\[project\]/m.test(manifest) || /^\[tool\.poetry\b/m.test(manifest)) return false
-	if (await fs.pathExists(path.join(targetDir, 'uv.lock'))) return true
-	if (/^\[(tool\.uv|dependency-groups)\b/m.test(manifest)) return true
+async function usesUv(targetDir: string, manifest: string): Promise<boolean> {
+	if ((await readPyproject(targetDir)).uv) return true
+	if (!/^[ \t]*\[project\]/m.test(manifest) || /^[ \t]*\[tool\.poetry\b/m.test(manifest)) {
+		return false
+	}
 	const entries = await fs.readdir(targetDir)
 	return !entries.some((f) => /^requirements.*\.(txt|in)$/.test(f))
+}
+
+/** Whether pytest has a file to collect. An empty `tests/` or a lone `__init__.py` has none. */
+async function hasPytestFiles(dir: string): Promise<boolean> {
+	const found = await Promise.all(
+		['tests', 'test'].map((sub) =>
+			fs.readdir(path.join(dir, sub), { recursive: true }).catch(() => [])
+		)
+	)
+	return [...(await fs.readdir(dir)), ...found.flat()].some((f) =>
+		/^(test_.*|.*_test)\.py$/.test(path.basename(String(f)))
+	)
 }
 
 /** A repo with no tests makes pytest exit 5, which fails CI and the pre-push hook. */
@@ -362,13 +380,13 @@ export async function generatePythonProject(
 
 	if (await fs.pathExists(manifest)) {
 		const existing = await fs.readFile(manifest, 'utf-8')
-		useUv = await canUseUv(targetDir, existing)
+		useUv = await usesUv(targetDir, existing)
 		if (useUv) {
 			const result = withDevTools(existing)
 			devToolsAdded = result.added
 			if (devToolsAdded.length > 0) await fs.writeFile(manifest, result.manifest)
 		}
-		if (!(await hasTestFiles(targetDir))) {
+		if (!(await hasPytestFiles(targetDir))) {
 			await fs.outputFile(path.join(targetDir, 'tests', 'test_smoke.py'), SMOKE_TEST)
 		}
 	} else {
@@ -400,7 +418,7 @@ export async function generatePythonProject(
 	await fs.ensureDir(workflowsDir)
 	await fs.writeFile(
 		path.join(workflowsDir, 'ci.yml'),
-		renderPythonWorkflow(await readPyproject(targetDir))
+		renderPythonWorkflow({ ...(await readPyproject(targetDir)), uv: useUv })
 	)
 
 	if (config.gitHooks) await installPythonGitHooks(targetDir)

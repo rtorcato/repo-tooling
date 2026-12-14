@@ -61,7 +61,11 @@ export function parsePyproject(contents: string, hasUvLock = false): PythonProje
 	const versions = minorOf(floor) >= minorOf(LATEST_PYTHON) ? [floor] : [floor, LATEST_PYTHON]
 	// `uv.lock` is the strongest signal; `[tool.uv]` and `[dependency-groups]`
 	// (PEP 735, what `uv add --dev` writes) cover a repo that hasn't locked yet.
-	const uv = hasUvLock || /^\[(tool\.uv|dependency-groups)\b/m.test(contents)
+	// Without a lockfile, a Poetry project stays Poetry's even with those groups.
+	const uv =
+		hasUvLock ||
+		(!/^[ \t]*\[tool\.poetry\b/m.test(contents) &&
+			/^[ \t]*(\[(tool\.uv|dependency-groups)\b|dependency-groups[ \t]*\.)/m.test(contents))
 	return { pythonVersions: versions, uv }
 }
 

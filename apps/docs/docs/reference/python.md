@@ -31,7 +31,7 @@ Setup keeps your manifest and scaffolds nothing under `src/`. It does two things
 - adds whichever of ruff, mypy and pytest the `dev` dependency group lacks, without touching the rest of the file, then locks again
 - writes `tests/test_smoke.py`, a placeholder, when the repo has no tests (pytest fails when it collects nothing)
 
-A repo that is not on uv and installs from requirements files, one managed by Poetry, or a manifest with no `[project]` table keeps the pip flow instead: the manifest is not edited, and CI and Dependabot use pip.
+A repo already on uv (`uv.lock`, `[tool.uv]` or `[dependency-groups]`, including a workspace root) stays on uv. Otherwise a repo that installs from requirements files, or a manifest with no `[project]` table, keeps the pip flow, and so does a Poetry project without a `uv.lock`: the manifest is not edited, and CI and Dependabot use pip.
 
 ## Checks
 
