@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import fs from 'fs-extra'
 import { describe, expect, it } from 'vitest'
 import {
+	installAgentRules,
 	installAiSetup,
 	installClaudeMd,
 	installClaudeSettings,
@@ -70,6 +71,27 @@ describe('installAiSetup', () => {
 		expect(agents).toContain('Keep these.')
 		// exactly one delimited block, not duplicated by the second run
 		expect(agents.match(/<!-- js-tooling:start -->/g)).toHaveLength(1)
+	})
+})
+
+// #1092: the shipped skill is TS/JS only, so a Python repo gets its own rules.
+describe('installAgentRules on a Python repo', () => {
+	const TARGETS = ['agents-md', 'cursor', 'copilot'] as const
+
+	it.each(TARGETS)('writes the Python rules for %s', async (target) => {
+		const dir = newTmpDir()
+		await fs.writeFile(join(dir, 'pyproject.toml'), '[project]\nname = "demo"\n')
+		const written = await fs.readFile(join(dir, await installAgentRules(dir, target)), 'utf8')
+		expect(written).toContain('uv run pytest')
+		expect(written).not.toContain('TS/JS')
+	})
+
+	it('keeps the JS rules when a package.json sits beside pyproject.toml', async () => {
+		const dir = newTmpDir()
+		await fs.writeJson(join(dir, 'package.json'), { name: 'demo' })
+		await fs.writeFile(join(dir, 'pyproject.toml'), '[project]\nname = "demo"\n')
+		await installAgentRules(dir, 'agents-md')
+		expect(await fs.readFile(join(dir, 'AGENTS.md'), 'utf8')).toContain('TS/JS')
 	})
 })
 
