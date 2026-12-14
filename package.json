@@ -112,6 +112,7 @@
 		"tooling/python/*.ini",
 		"tooling/perl/perlcriticrc",
 		"tooling/perl/perltidyrc",
+		"tooling/go/*.yml",
 		"tooling/github-actions/workflows/*.yml",
 		"skills/*/SKILL.md",
 		"README.md",

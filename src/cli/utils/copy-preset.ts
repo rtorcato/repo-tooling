@@ -19,6 +19,7 @@ export type PresetName =
 	| 'pytest'
 	| 'perlcritic'
 	| 'perltidy'
+	| 'golangci'
 	| 'claude-skill'
 	| 'claude-sync-agents'
 	| 'mcp-example'
@@ -108,6 +109,11 @@ export const PRESETS: Record<PresetName, PresetDefinition> = {
 		source: 'tooling/perl/perltidyrc',
 		target: '.perltidyrc',
 		desc: 'perltidy configuration (Perl Best Practices layout at 100 columns)',
+	},
+	golangci: {
+		source: 'tooling/go/golangci.yml',
+		target: '.golangci.yml',
+		desc: 'golangci-lint v2 configuration (standard linters plus gofmt)',
 	},
 	'claude-skill': {
 		source: 'tooling/claude/repo-tooling.md',

@@ -1,0 +1,28 @@
+# golangci-lint v2 configuration, shipped by @rtorcato/repo-tooling.
+# The standard linter set (errcheck, govet, ineffassign, staticcheck, unused),
+# with the errcheck exclusions for errors that are safe to ignore.
+version: "2"
+
+linters:
+  default: standard
+  settings:
+    errcheck:
+      exclude-functions:
+        # fmt prints to stdout/stderr writers: if writing to a tty fails, the
+        # next thing the program does is exit, so the error is moot.
+        - fmt.Fprint
+        - fmt.Fprintln
+        - fmt.Fprintf
+        # Closing a file after a successful read can't lose data: a close error
+        # would already have shown up as a read or write error.
+        - (*os.File).Close
+        - (io.Closer).Close
+
+formatters:
+  enable:
+    - gofmt
+
+issues:
+  # Report every finding rather than the first few per linter.
+  max-issues-per-linter: 0
+  max-same-issues: 0
