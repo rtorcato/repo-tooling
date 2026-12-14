@@ -152,7 +152,9 @@ npx @rtorcato/repo-tooling fix python-git-hooks
 | `.githooks/pre-commit` | `ruff format` then `ruff check --fix` |
 | `.githooks/pre-push` | `ruff check`, `mypy .`, `pytest` — the same gate as CI |
 
-The `pre-commit` *framework* (the Python tool of that name) is deliberately not used: it's a second config file, a second pinned-tool source, and a second place to keep the CI commands in sync. The hooks run the tools directly, exactly as CI does.
+In a uv-managed repo (the same test as [CI](#ci) below) every command goes through `uv run`, so the hooks work without activating `.venv`. Any other repo calls the tools from `PATH`.
+
+The `pre-commit` *framework* (the Python tool of that name) is deliberately not used: it's a second config file, a second pinned-tool source, and a second place to keep the CI commands in sync. The hooks run the tools the same way CI does.
 
 `core.hooksPath` is per-clone local git config, not a committed file, so `doctor` never reports its absence as drift. Each clone needs it once:
 
