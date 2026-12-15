@@ -16,7 +16,7 @@ import {
 import { readEffectiveLockfile } from '../utils/extends.js'
 import type { CheckResult } from './doctor.js'
 import { runDoctor } from './doctor.js'
-import { declinedInLock, lockfilePatchForTarget } from './fix-targets.js'
+import { declinedInLock, getFixTargetForCheck, lockfilePatchForTarget } from './fix-targets.js'
 import { ALL_FIXERS, fixersForLanguage } from './fixers-by-language.js'
 import { computeFileList, PRESET_NAMES } from './setup-presets.js'
 import { type Fixer, FixerAbort, type FixRiskLevel, type Pkg } from '../../base/fixers.js'
@@ -73,6 +73,31 @@ async function ownOutputsPresent(targetDir: string, fixer: Fixer): Promise<boole
 function findFixer(fixers: Fixer[], target: string): Fixer | undefined {
 	const normalized = target.toLowerCase()
 	return fixers.find((f) => f.target.toLowerCase() === normalized)
+}
+
+const LOCKFILE_DOCS_URL = 'https://docs.torcato.dev/repo-tooling/reference/repo-tooling-json'
+
+/**
+ * `fix lockfile` is what the docs tell every repo to run, but only the JS module
+ * has a fixer by that name; Go, Python, Swift and Rust ship `<lang>-lockfile`
+ * (#1144). Resolve the generic name to the detected language's own target, so
+ * the documented command works wherever a lockfile fixer exists.
+ */
+function resolveLockfileAlias(fixers: Fixer[], language: string): Fixer | undefined {
+	const target = getFixTargetForCheck('lockfile', language)
+	return target ? findFixer(fixers, target) : undefined
+}
+
+/** Why `fix lockfile` has nothing to run on this language, and what to do instead. */
+function noLockfileFixer(language: string): { message: string; hint: string } {
+	const label = language === 'unknown' ? 'this' : language
+	return {
+		message:
+			language === 'unknown'
+				? 'fix lockfile: no lockfile fixer applies, because no project language was detected'
+				: `fix lockfile: there is no lockfile fixer for ${label} repos (no preset to record)`,
+		hint: `Write .repo-tooling.json by hand if you want one. See ${LOCKFILE_DOCS_URL}`,
+	}
 }
 
 function findFixerForCheck(fixers: Fixer[], checkName: string): Fixer | undefined {
@@ -543,7 +568,8 @@ export async function fixCommand(target: string | undefined, options: FixOptions
 	const pkg = await readPackageJson(targetDir)
 	// The base is merged in for reading (`rules.github`); no fixer writes it back (#947).
 	const { lock } = await readEffectiveLockfile(targetDir)
-	const fixers = fixersForLanguage(await detectAuditLanguage(targetDir))
+	const language = await detectAuditLanguage(targetDir)
+	const fixers = fixersForLanguage(language)
 	const results = await runDoctor(targetDir)
 	const actions: FixActionRecord[] = []
 
@@ -566,7 +592,31 @@ export async function fixCommand(target: string | undefined, options: FixOptions
 	}
 
 	if (target) {
-		const fixer = findFixer(fixers, target)
+		const lockfileAsked = target.toLowerCase() === 'lockfile'
+		const direct = findFixer(fixers, target)
+		const aliased = !direct && lockfileAsked ? resolveLockfileAlias(fixers, language) : undefined
+		const fixer = direct ?? aliased
+		if (aliased && !silent) {
+			console.log(
+				chalk.gray(`\n   fix lockfile → ${aliased.target} (the ${language} lockfile fixer)`)
+			)
+		}
+		if (!fixer && lockfileAsked) {
+			const { message, hint } = noLockfileFixer(language)
+			if (json) {
+				console.log(
+					JSON.stringify(
+						{ directory: targetDir, error: 'no-lockfile-fixer', target, language, hint },
+						null,
+						2
+					)
+				)
+			} else {
+				console.error(chalk.red(`\n❌ ${message}`))
+				console.error(chalk.gray(`   ${hint}\n`))
+			}
+			process.exit(1)
+		}
 		if (!fixer) {
 			if (json) {
 				console.log(
