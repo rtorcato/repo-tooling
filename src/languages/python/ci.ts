@@ -205,6 +205,34 @@ export function renderPythonWorkflow(project: PythonProject): string {
 }
 
 /**
+ * The workflow for a Python package below the repo root (#1114). GitHub only runs
+ * workflows from the root, so it is its own file there, with every job working in
+ * `dir`. The job ids and the workflow name carry the directory: a second `ci`
+ * check would blur the root's required one, and a shared name would share its
+ * concurrency group and cancel it.
+ */
+export function renderNestedPythonWorkflow(
+	project: PythonProject,
+	dir: string
+): { file: string; contents: string } {
+	const slug = `python-${dir.replace(/[^\w-]+/g, '-')}`
+	const workingDirectory = `    defaults:
+      run:
+        working-directory: ${JSON.stringify(dir)}`
+	const jobs = pythonGithubJobs(project).map((job) => ({
+		...job,
+		id: `${slug}-${job.id}`,
+		extra: job.extra
+			? `${job.extra.replace('name: pytest', `name: ${slug}-pytest`)}\n${workingDirectory}`
+			: workingDirectory,
+	}))
+	return {
+		file: `${slug}.yml`,
+		contents: renderGitHubWorkflow(jobs, { name: JSON.stringify(`Python (${dir})`), gate: slug }),
+	}
+}
+
+/**
  * GitLab runs the same three commands in the official Python image. The matrix
  * is dropped: GitLab's `parallel:matrix` would need a per-job image override,
  * and a mirrored repo is a secondary pipeline — the version sweep lives on the

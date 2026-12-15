@@ -659,7 +659,7 @@ async function runChecks(
 				offline,
 				codeqlLanguages: languageModule.codeqlLanguages,
 			})),
-			...(await runPythonChecks(targetDir)),
+			...(await runPythonChecks(targetDir, { ciRoot: (await gitRoot(targetDir)) ?? targetDir })),
 		]
 		return applyExceptions(demoteDeclined(results, lock), lock)
 	}

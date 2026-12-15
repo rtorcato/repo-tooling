@@ -115,7 +115,7 @@ const CI_WORKFLOW_NAME = '🚀 CI/CD Pipeline'
  * Only then: `edited` also fires on body edits, and re-running a pipeline that
  * never reads the title over a description typo buys nothing.
  */
-const workflowHeader = (lintsTitle: boolean) => `name: ${CI_WORKFLOW_NAME}
+const workflowHeader = (lintsTitle: boolean, name: string) => `name: ${name}
 
 on:
   push:
@@ -192,8 +192,8 @@ export const CHANGESET_JOB = 'changeset'
  * dropped) never touches protection again. Skipped jobs pass: `[skip ci]` skips
  * everything, and some jobs only run on some events.
  */
-function gateJob(ids: readonly string[]): string {
-	return `  ${CI_GATE_JOB}:
+function gateJob(ids: readonly string[], id: string): string {
+	return `  ${id}:
     runs-on: ubuntu-latest
     needs: [${ids.join(', ')}]
     if: always()
@@ -212,10 +212,14 @@ function gateJob(ids: readonly string[]): string {
 /** Wrap language-supplied jobs in the shared workflow shell. */
 export function renderGitHubWorkflow(
 	jobs: readonly CiJob[],
-	opts: { lintsTitle?: boolean } = {}
+	/** `name` and `gate` are for a second workflow beside ci.yml, which must not reuse either. */
+	opts: { lintsTitle?: boolean; name?: string; gate?: string } = {}
 ): string {
-	const header = workflowHeader(opts.lintsTitle ?? jobs.some((job) => job.id === 'commitlint'))
-	const gate = gateJob(['check-skip', ...jobs.map((job) => job.id)])
+	const header = workflowHeader(
+		opts.lintsTitle ?? jobs.some((job) => job.id === 'commitlint'),
+		opts.name ?? CI_WORKFLOW_NAME
+	)
+	const gate = gateJob(['check-skip', ...jobs.map((job) => job.id)], opts.gate ?? CI_GATE_JOB)
 	return pinActions(`${header}${[CHECK_SKIP_JOB, ...jobs.map(renderJob), gate].join('\n\n')}\n`)
 }
 
