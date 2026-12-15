@@ -12,7 +12,7 @@ import {
 import { type DetectedLanguage, detectNestedLanguages } from '../cli/utils/detect-language.js'
 import { behindShaPins, dependabotAutomergeWorkflowFor } from '../cli/generators/security.js'
 import type { McpRecommendation } from '../cli/utils/lockfile.js'
-import { CHANGESET_JOB, CI_GATE_JOB } from './ci.js'
+import { CHANGESET_JOB, CI_GATE_JOB, hasDenyListGate } from './ci.js'
 import {
 	isTwoJobChangesetsRelease,
 	migrateReleaseJob,
@@ -174,6 +174,8 @@ const RELEASE_CANCELS_PUBLISH =
 const RELEASE_NO_SUPERSEDE =
 	'release.yml: a newer release request does not supersede a waiting one (preset cancels a run still waiting for approval)'
 
+const GATE_DENY_LIST = `ci.yml: the \`${CI_GATE_JOB}\` gate passes any result but \`failure\` and \`cancelled\`, so a job that never ran (\`abandoned\`) reads as green (preset passes only \`success\` and \`skipped\`)`
+
 const CHANGESETS_ONE_JOB =
 	'release.yml: one job opens the Version Packages PR and publishes, both behind the approval (preset: an ungated `version` job opens it on every push, a gated `publish` job publishes once it merges)'
 const CHANGESETS_HINT =
@@ -201,6 +203,18 @@ export function onlyReleaseConcurrencyDrift(detail: string): boolean {
 		.slice(PRESET_DRIFT.length)
 		.split('; ')
 		.every((d) => d === RELEASE_CANCELS_PUBLISH || d === RELEASE_NO_SUPERSEDE)
+}
+
+/**
+ * Is this GitHub Actions finding only the deny-list gate (#1129)? Then the fix
+ * swaps that one line in ci.yml instead of regenerating the file.
+ */
+export function onlyGateDenyListDrift(detail: string): boolean {
+	if (!detail.startsWith(PRESET_DRIFT)) return false
+	return detail
+		.slice(PRESET_DRIFT.length)
+		.split('; ')
+		.every((d) => d === GATE_DENY_LIST)
 }
 
 /**
@@ -280,6 +294,15 @@ export async function checkGitHubActions(
 				deltas.push(
 					`ci.yml: no \`${CI_GATE_JOB}\` gate job (preset gates every job behind it, and branch protection requires only \`${CI_GATE_JOB}\`)`
 				)
+			}
+			// A gate from before #1127 lets an `abandoned` job through (#1129).
+			if (workflowJobs(preset).has(CI_GATE_JOB) && hasDenyListGate(ci)) {
+				// Alone, the fix is one line; say so rather than the default regenerate warning.
+				if (deltas.length === 0) {
+					hint =
+						'Run `npx @rtorcato/repo-tooling fix github-actions`: for this finding alone it replaces just the gate line and leaves the rest of ci.yml as it is'
+				}
+				deltas.push(GATE_DENY_LIST)
 			}
 			// The preset renders it only for a Changesets repo (#968).
 			if (workflowJobs(preset).has(CHANGESET_JOB) && !workflowJobs(ci).has(CHANGESET_JOB)) {

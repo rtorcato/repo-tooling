@@ -11,6 +11,7 @@
 import path from 'node:path'
 import chalk from 'chalk'
 import fs from '../../base/safe-fs.js'
+import { fixDenyListGate } from '../../base/ci-gate-fix.js'
 import type { Fixer } from '../../base/fixers.js'
 import { copyPreset } from '../../cli/utils/copy-preset.js'
 import { readPerlProject, renderPerlGitLabCI, renderPerlWorkflow } from './ci.js'
@@ -77,7 +78,9 @@ export const PERL_FIXERS: Fixer[] = [
 		appliesTo: ['GitHub Actions'],
 		outputs: ['.github/workflows/ci.yml'],
 		canFixDrift: true,
-		async run({ targetDir }) {
+		async run({ targetDir, result, root }) {
+			const patched = await fixDenyListGate({ targetDir, result, root })
+			if (patched) return patched
 			const workflowsDir = path.join(targetDir, '.github', 'workflows')
 			await fs.ensureDir(workflowsDir)
 			const workflow = renderPerlWorkflow(await readPerlProject(targetDir))
