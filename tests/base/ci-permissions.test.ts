@@ -67,6 +67,11 @@ describe('CI token permissions (#1123)', () => {
 
 	it.each([
 		'    steps:\n      - run: git push origin HEAD',
+		'    steps:\n      - run: git -C site push origin HEAD',
+		'    steps:\n      - run: git -c user.name=x -c user.email=y push',
+		'    steps:\n      - run: git -C "my site" push',
+		'    steps:\n      - run: git --git-dir=.git --no-pager push',
+		'    steps:\n      - run: git --work-tree site push',
 		'    steps:\n      - run: gh pr comment\n        env:\n          GH_TOKEN: ${{ github.token }}',
 		'    steps:\n      - run: npm publish',
 		'    steps:\n      - run: npx semantic-release',
