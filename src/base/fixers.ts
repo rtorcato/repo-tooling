@@ -121,6 +121,17 @@ async function moduleFor(targetDir: string) {
 	)
 }
 
+/**
+ * `git push`, including a push with global options between the two words:
+ * `git -C site push`, `git -c user.name=x push`, `git --git-dir=.g push` (#1145).
+ * A `-C`/`-c`/`--git-dir`/`--work-tree`/`--namespace` argument may be a separate
+ * word, quoted or not.
+ */
+const GIT_ARG = String.raw`(?:"[^"]*"|'[^']*'|\S+)`
+const GIT_PUSH = new RegExp(
+	String.raw`\bgit(?:\s+(?:-[Cc]\s+${GIT_ARG}|--(?:git-dir|work-tree|namespace|exec-path|super-prefix|config-env)\s+${GIT_ARG}|-{1,2}[\w][\w=.:/@-]*))*\s+push\b`
+)
+
 export const BASE_FIXERS: Fixer[] = [
 	{
 		target: 'copied-assets',
@@ -262,7 +273,9 @@ export const BASE_FIXERS: Fixer[] = [
 			// A read-only token would break a job that writes with the inherited one.
 			const writers = jobs.filter(([, body]) => {
 				const code = body.replace(/^\s*#.*$/gm, '')
-				return releases(code) || /\bgit\s+push\b|\bGITHUB_TOKEN\b|\bgithub\.token\b/.test(code)
+				return (
+					releases(code) || GIT_PUSH.test(code) || /\bGITHUB_TOKEN\b|\bgithub\.token\b/.test(code)
+				)
 			})
 			if (writers.length > 0) {
 				throw new FixerAbort(

@@ -157,3 +157,48 @@ describe('uv-managed repos (#1089)', () => {
 		expect(ci).toContain('uv run pytest')
 	})
 })
+
+describe('requirements.txt in the pip flow (#1134)', () => {
+	const base = { pythonVersions: ['3.10', '3.13'], uv: false }
+	const withReq = { ...base, requirements: true }
+
+	it('detects requirements.txt off disk, with or without a pyproject.toml', async () => {
+		const bare = newTmpDir()
+		expect((await readPyproject(bare)).requirements).toBe(false)
+		await fs.writeFile(join(bare, 'requirements.txt'), 'requests\n')
+		expect((await readPyproject(bare)).requirements).toBe(true)
+
+		const full = newTmpDir()
+		await fs.writeFile(join(full, 'pyproject.toml'), '[project]\nrequires-python = ">=3.12"\n')
+		expect((await readPyproject(full)).requirements).toBe(false)
+		await fs.writeFile(join(full, 'requirements.txt'), 'requests\n')
+		expect((await readPyproject(full)).requirements).toBe(true)
+	})
+
+	it('installs it before the project in the typecheck and test jobs', () => {
+		for (const id of ['typecheck', 'test']) {
+			const steps = pythonGithubJobs(withReq).find((j) => j.id === id)?.steps ?? ''
+			const req = steps.indexOf('pip install -r requirements.txt')
+			expect(req).toBeGreaterThan(-1)
+			expect(req).toBeLessThan(steps.indexOf('pip install -e .'))
+		}
+	})
+
+	it('emits the same CI as before when the repo has no requirements file', () => {
+		expect(renderPythonWorkflow(base)).not.toContain('requirements.txt')
+		expect(renderPythonWorkflow({ ...base, requirements: false })).toBe(renderPythonWorkflow(base))
+		expect(renderPythonGitLabCI(base)).not.toContain('requirements.txt')
+	})
+
+	it('installs it on GitLab before the project', () => {
+		const ci = renderPythonGitLabCI(withReq)
+		expect(ci.indexOf('pip install -r requirements.txt')).toBeGreaterThan(-1)
+		expect(ci.indexOf('pip install -r requirements.txt')).toBeLessThan(
+			ci.indexOf('pip install -e .')
+		)
+	})
+
+	it('leaves the uv flow alone', () => {
+		expect(renderPythonWorkflow({ ...withReq, uv: true })).not.toContain('requirements.txt')
+	})
+})

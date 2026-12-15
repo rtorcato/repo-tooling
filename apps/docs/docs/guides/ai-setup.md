@@ -8,7 +8,9 @@ every agent (Claude Code, Cursor, GitHub Copilot, or anything that reads
 `AGENTS.md`) gets the same guidance for driving this project's tooling.
 
 All of it derives from **one source of truth** — the shipped Claude skill
-(`tooling/claude/repo-tooling.md`) — so the rules never drift between tools.
+for the repo's language (`tooling/claude/repo-tooling.md` for TS/JS,
+`repo-tooling-<language>.md` for Swift, Perl, Python, Go, Kotlin and Rust, and
+`repo-tooling-generic.md` where no stack is recognised) — so the rules never drift between tools.
 
 ## Which agent integration?
 

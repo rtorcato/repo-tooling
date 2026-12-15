@@ -12,6 +12,7 @@ import {
 	npmPublishGuide,
 } from '../../languages/js/npm-trust.js'
 import { LANGUAGES, type LanguageModule } from '../../languages/registry.js'
+import { pythonNameProblem } from '../../languages/python/scaffold.js'
 import { generateConfigs } from '../generators/index.js'
 import { detectPnpmVersion } from '../generators/misc.js'
 import { detectLanguage } from '../utils/detect-language.js'
@@ -289,7 +290,9 @@ export async function setupProject(options: SetupOptions) {
 	try {
 		// A scaffold into an existing clone must not write through its committed symlinks (#908).
 		setWriteRoot((await gitRoot(targetDir)) ?? targetDir)
-		await fs.ensureDir(targetDir)
+		// The wizard reads the directory while it asks. A dry run writes nothing, not
+		// even the target directory, and a refused name leaves none behind (#1115).
+		if (interactive && !dryRun) await fs.ensureDir(targetDir)
 		const config = await resolveConfig(options)
 		// The language picker bails out for a language whose module hasn't landed
 		// yet. It has already explained why — scaffolding a JS project into a Swift
@@ -300,6 +303,23 @@ export async function setupProject(options: SetupOptions) {
 		// `--config` can name a language with no scaffolder; falling through would
 		// write a package.json into a Gradle repo.
 		if (config.language === 'kotlin') return explainNotScaffoldable(LANGUAGES.kotlin)
+		// A name Python cannot import, or that clashes with the stdlib or the
+		// scaffold's own tools, scaffolds a broken package (#1115). Checked before
+		// the dry-run output too, so the preview doesn't promise what a run refuses.
+		if (config.language === 'python') {
+			const problem = pythonNameProblem(config.projectName)
+			if (problem) {
+				console.error(
+					chalk.red(`\n❌ Cannot scaffold a Python package named "${config.projectName}".`)
+				)
+				console.error(chalk.gray(`   ${problem}.`))
+				console.error(
+					chalk.gray('   Pick another name (rename the directory, or set projectName).\n')
+				)
+				process.exitCode = 1
+				return
+			}
+		}
 
 		if (dryRun) {
 			const files = computeFileList(config)
@@ -313,6 +333,8 @@ export async function setupProject(options: SetupOptions) {
 			)
 			return
 		}
+
+		await fs.ensureDir(targetDir)
 
 		// A repo with no language stack gets the lockfile and nothing else (#1010):
 		// no package.json, hooks or install. It exists so `rules` have a home.
@@ -571,7 +593,10 @@ async function promptForConfig(
 				name: 'projectName',
 				message: '📦 What is your package name?',
 				default: path.basename(targetDir),
-				validate: (input: string) => input.trim().length > 0 || 'Package name is required',
+				validate: (input: string) =>
+					input.trim().length === 0
+						? 'Package name is required'
+						: (pythonNameProblem(input) ?? true),
 			},
 			{
 				type: 'select',

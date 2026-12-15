@@ -102,4 +102,14 @@ describe('renderGoGitLabCI', () => {
 		expect(ci).toContain(`image: golangci/golangci-lint:${GOLANGCI_LINT_VERSION}`)
 		expect(ci).toContain('go test -race -count=1 ./...')
 	})
+
+	// #1141: the prebuilt image refuses a go.mod newer than the Go it was built with.
+	it('builds golangci-lint from source when go.mod is newer than the latest Go', () => {
+		const ci = renderGoGitLabCI(parseGoMod('module x\n\ngo 1.99.0\n'))
+		expect(ci).not.toContain('golangci/golangci-lint:')
+		expect(ci).toContain(
+			`go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@${GOLANGCI_LINT_VERSION}`
+		)
+		expect(ci).toContain('image: golang:1.99')
+	})
 })

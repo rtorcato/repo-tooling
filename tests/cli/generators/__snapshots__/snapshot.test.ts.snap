@@ -12,7 +12,10 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: \${{ github.workflow }}-\${{ github.ref }}
+  # Group PR runs by PR number: after a merge, github.ref on a late event
+  # (a label change) is the default branch, which would cancel the push run
+  # there (rtorcato/repo-tooling#1109).
+  group: \${{ github.workflow }}-\${{ github.event.pull_request.number || github.ref }}
   # The release lives in its own workflow (rtorcato/repo-tooling#753), so a
   # newer push can only supersede CI here, never a publish.
   cancel-in-progress: true

@@ -18,7 +18,7 @@
  */
 import path from 'node:path'
 import type { CheckResult } from '../../base/types.js'
-import { getPackageRoot, hashFile, PRESETS, type PresetName } from './copy-preset.js'
+import { getPackageRoot, hashFile, PRESETS, type PresetName, presetSource } from './copy-preset.js'
 import { readLockfile } from './lockfile.js'
 
 export interface CopiedAssetStatus {
@@ -49,7 +49,7 @@ export async function classifyCopiedAssets(dir: string): Promise<CopiedAssetStat
 		// what this package ships now. A source we can't read (shouldn't happen)
 		// falls back to the recorded hash — "no news", not drift.
 		const shipped = recorded
-			? ((await hashFile(path.join(packageRoot, preset.source))) ?? recorded)
+			? ((await hashFile(path.join(packageRoot, await presetSource(name, dir)))) ?? recorded)
 			: null
 
 		let state: AssetState = 'ok'
@@ -77,7 +77,7 @@ export async function identifiablePresetHashes(dir: string): Promise<Record<stri
 		const preset = PRESETS[name]
 		const current = await hashFile(path.join(dir, preset.target))
 		if (current === null) continue
-		const shipped = await hashFile(path.join(packageRoot, preset.source))
+		const shipped = await hashFile(path.join(packageRoot, await presetSource(name, dir)))
 		if (shipped !== null && shipped === current) hashes[name] = current
 	}
 	return hashes
