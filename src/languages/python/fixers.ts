@@ -10,6 +10,7 @@
 import path from 'node:path'
 import chalk from 'chalk'
 import fs from '../../base/safe-fs.js'
+import { fixDenyListGate } from '../../base/ci-gate-fix.js'
 import type { Fixer } from '../../base/fixers.js'
 import { FixerAbort } from '../../base/fixer-abort.js'
 import { buildPresetConfig } from '../../cli/commands/setup-presets.js'
@@ -133,7 +134,9 @@ export const PYTHON_FIXERS: Fixer[] = [
 		appliesTo: ['GitHub Actions'],
 		outputs: ['.github/workflows/ci.yml'],
 		canFixDrift: true,
-		async run({ targetDir, root = targetDir }) {
+		async run({ targetDir, root = targetDir, result }) {
+			const patched = await fixDenyListGate({ targetDir, result, root })
+			if (patched) return patched
 			// GitHub only runs workflows from the repo root (#1114).
 			const workflowsDir = path.join(root, '.github', 'workflows')
 			const nested = path.relative(root, targetDir).split(path.sep).join('/')
