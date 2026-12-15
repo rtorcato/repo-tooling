@@ -125,7 +125,10 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: \${{ github.workflow }}-\${{ github.ref }}
+  # Group PR runs by PR number: after a merge, github.ref on a late event
+  # (a label change) is the default branch, which would cancel the push run
+  # there (rtorcato/repo-tooling#1109).
+  group: \${{ github.workflow }}-\${{ github.event.pull_request.number || github.ref }}
   # The release lives in its own workflow (rtorcato/repo-tooling#753), so a
   # newer push can only supersede CI here, never a publish.
   cancel-in-progress: true
@@ -207,6 +210,33 @@ function gateJob(ids: readonly string[], id: string): string {
           for result in $RESULTS; do
             [[ $result == success || $result == skipped ]] || exit 1
           done`
+}
+
+/**
+ * The deny-list gate line the generator wrote before #1127: it fails only on
+ * `failure` and `cancelled`, so a job that never got a runner (`abandoned`)
+ * passes. Matches the whole line, any indent.
+ */
+const DENY_LIST_GATE =
+	/^([ \t]*)\[\[ " \$RESULTS " != \*" failure "\* && " \$RESULTS " != \*" cancelled "\* \]\][ \t]*$/m
+
+/** Does this workflow still carry the generated deny-list gate? */
+export function hasDenyListGate(yaml: string): boolean {
+	return DENY_LIST_GATE.test(yaml)
+}
+
+/**
+ * The workflow with just the deny-list gate line swapped for the allow-list
+ * (#1129), or null when it has none. Every other line stays as the repo wrote
+ * it: regenerating ci.yml would drop its own jobs and steps.
+ */
+export function replaceDenyListGate(yaml: string): string | null {
+	if (!hasDenyListGate(yaml)) return null
+	return yaml.replace(
+		DENY_LIST_GATE,
+		(_, indent: string) =>
+			`${indent}for result in $RESULTS; do\n${indent}  [[ $result == success || $result == skipped ]] || exit 1\n${indent}done`
+	)
 }
 
 /** Wrap language-supplied jobs in the shared workflow shell. */

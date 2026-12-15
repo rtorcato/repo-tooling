@@ -179,21 +179,36 @@ export function renderGoWorkflow(project: GoModule): string {
  * GitLab runs the same commands in the official Go image. The matrix is
  * dropped for the same reason Python's and Perl's are: a mirrored repo is a
  * secondary pipeline, and the version sweep lives on the GitHub side. The lint
- * job swaps to golangci-lint's own image rather than installing it per run.
+ * job swaps to golangci-lint's own image rather than installing it per run,
+ * unless go.mod declares a release past LATEST_GO: the prebuilt binary refuses
+ * a newer module (#1141), so the job stays on the pipeline's Go image and builds
+ * golangci-lint from source with it, as the GitHub job's `goinstall` does.
  */
 function goGitlabSpec(project: GoModule): GitLabSpec {
 	const latest = project.goVersions.at(-1) ?? LATEST_GO
+	const lint: GitLabSpec['jobs'][number] =
+		minorOf(latest) > minorOf(LATEST_GO)
+			? {
+					id: 'lint',
+					stage: 'lint',
+					// GOFLAGS is cleared for the install: -mod=readonly is for the module's own build.
+					script: [
+						`GOFLAGS= go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@${GOLANGCI_LINT_VERSION}`,
+						'golangci-lint run',
+					],
+				}
+			: {
+					id: 'lint',
+					stage: 'lint',
+					script: ['golangci-lint run'],
+					extra: `  image: golangci/golangci-lint:${GOLANGCI_LINT_VERSION}`,
+				}
 	return {
 		image: `golang:${latest}`,
 		preamble: `variables:
   GOFLAGS: "-mod=readonly"`,
 		jobs: [
-			{
-				id: 'lint',
-				stage: 'lint',
-				script: ['golangci-lint run'],
-				extra: `  image: golangci/golangci-lint:${GOLANGCI_LINT_VERSION}`,
-			},
+			lint,
 			{
 				id: 'test',
 				stage: 'test',

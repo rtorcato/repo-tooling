@@ -9,7 +9,7 @@ import { doctorCommand } from './commands/doctor.js'
 import { fixCommand, printFixTargets } from './commands/fix.js'
 import { setupProject } from './commands/setup.js'
 import { selfRepoRefusal } from './self-repo.js'
-import { copyPreset, PRESETS, type PresetName } from './utils/copy-preset.js'
+import { copyPreset, PRESETS, type PresetName, presetConflict } from './utils/copy-preset.js'
 import { getToolVersion } from './utils/version.js'
 
 const program = new Command()
@@ -52,7 +52,8 @@ program
 program
 	.command('copy <config>')
 	.description('📋 Copy a specific configuration file to current directory')
-	.action(async (config: string) => {
+	.option('--force', 'Overwrite an existing file whose content differs')
+	.action(async (config: string, options: { force?: boolean }) => {
 		if (!(config in PRESETS)) {
 			console.error(chalk.red(`\n❌ Unknown configuration: ${config}`))
 			console.log(chalk.gray('Available configurations:'))
@@ -65,6 +66,18 @@ program
 
 		try {
 			setWriteRoot((await gitRoot(process.cwd())) ?? process.cwd())
+			// A copy replaces the file whole, so a customised one is lost (#1153).
+			const conflict = options.force ? null : await presetConflict(config as PresetName)
+			if (conflict) {
+				console.error(
+					chalk.red(
+						`\n❌ ${conflict} already exists and differs from the shipped ${config} preset.`
+					)
+				)
+				console.log(chalk.gray(`   Nothing was written. Re-run with --force to overwrite it.\n`))
+				process.exitCode = 1
+				return
+			}
 			const result = await copyPreset(config as PresetName)
 			console.log(chalk.green(`\n✅ Copied ${result.desc}`))
 			console.log(chalk.gray(`   From: ${result.source}`))

@@ -2562,3 +2562,90 @@ describe('fix semantic-release', () => {
 		expect((await semanticRelease(dir))?.status).toBe('ok')
 	})
 })
+
+// `fix lockfile` is the documented command for every repo, but only JS has a
+// fixer of that name (#1144): the others resolve to their own target.
+describe('fix lockfile on non-JS repos (#1144)', () => {
+	const MARKERS: Array<[string, string, string]> = [
+		['go', 'go.mod', 'module example.com/demo\n\ngo 1.22\n'],
+		['python', 'pyproject.toml', '[project]\nname = "demo"\nversion = "0.0.0"\n'],
+		['swift', 'Package.swift', '// swift-tools-version: 5.9\nimport PackageDescription\n'],
+		['rust', 'Cargo.toml', '[package]\nname = "demo"\nversion = "0.0.0"\nedition = "2021"\n'],
+	]
+
+	it.each(MARKERS)(
+		'resolves to the %s lockfile fixer and writes the lockfile',
+		async (language, marker, body) => {
+			const dir = newTmpDir()
+			await fs.outputFile(join(dir, marker), body)
+			const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+			try {
+				await fixCommand('lockfile', { directory: dir, yes: true })
+				expect(logSpy.mock.calls.flat().join('\n')).toContain(`${language}-lockfile`)
+			} finally {
+				logSpy.mockRestore()
+			}
+			const lock = await fs.readJson(join(dir, '.repo-tooling.json'))
+			expect(lock.record.config.language).toBe(language)
+		}
+	)
+
+	it('reports the resolved target in --json', async () => {
+		const dir = newTmpDir()
+		await fs.outputFile(join(dir, 'go.mod'), MARKERS[0][2])
+		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+		try {
+			await fixCommand('lockfile', { directory: dir, json: true })
+			const payload = JSON.parse(logSpy.mock.calls.at(-1)?.[0] as string)
+			expect(payload.target).toBe('go-lockfile')
+		} finally {
+			logSpy.mockRestore()
+		}
+	})
+
+	it.each([
+		['kotlin', 'settings.gradle.kts', 'rootProject.name = "demo"\n'],
+		['perl', 'cpanfile', "requires 'perl', '5.020';\n"],
+	])(
+		'says plainly there is no lockfile fixer on %s, and points to the docs',
+		async (language, marker, body) => {
+			const dir = newTmpDir()
+			await fs.outputFile(join(dir, marker), body)
+			const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+			const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {
+				throw new Error('exit')
+			}) as never)
+			try {
+				await expect(fixCommand('lockfile', { directory: dir, yes: true })).rejects.toThrow('exit')
+				expect(exitSpy).toHaveBeenCalledWith(1)
+				const out = errSpy.mock.calls.flat().join('\n')
+				expect(out).toContain(`no lockfile fixer for ${language} repos`)
+				expect(out).toContain('repo-tooling-json')
+				expect(out).not.toContain('Unknown fix target')
+			} finally {
+				errSpy.mockRestore()
+				exitSpy.mockRestore()
+			}
+			expect(await fs.pathExists(join(dir, '.repo-tooling.json'))).toBe(false)
+		}
+	)
+
+	it('emits a no-lockfile-fixer JSON error on Kotlin', async () => {
+		const dir = newTmpDir()
+		await fs.outputFile(join(dir, 'settings.gradle.kts'), 'rootProject.name = "demo"\n')
+		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+		const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {
+			throw new Error('exit')
+		}) as never)
+		try {
+			await expect(fixCommand('lockfile', { directory: dir, json: true })).rejects.toThrow('exit')
+			const payload = JSON.parse(logSpy.mock.calls.at(-1)?.[0] as string)
+			expect(payload.error).toBe('no-lockfile-fixer')
+			expect(payload.language).toBe('kotlin')
+			expect(payload.hint).toContain('.repo-tooling.json')
+		} finally {
+			logSpy.mockRestore()
+			exitSpy.mockRestore()
+		}
+	})
+})

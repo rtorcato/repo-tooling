@@ -379,6 +379,77 @@ describe('setup --dry-run', () => {
 			logSpy.mockRestore()
 		}
 	})
+
+	// #1115: ensureDir ran before the dry-run return, so a preview left a directory behind.
+	it('does not create a target directory that does not exist yet', async () => {
+		const target = join(newTmpDir(), 'not-there-yet')
+		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+		try {
+			await setupProject({ directory: target, preset: 'library', dryRun: true, skipInstall: true })
+		} finally {
+			logSpy.mockRestore()
+		}
+		expect(await fs.pathExists(target)).toBe(false)
+	})
+})
+
+describe('setup python package names (#1115)', () => {
+	afterEach(() => {
+		process.exitCode = undefined
+	})
+
+	it.each(['class', 'logging', 'pytest'])('refuses ./%s and writes nothing', async (name) => {
+		const target = join(newTmpDir(), name)
+		const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+		try {
+			await setupProject({ directory: target, preset: 'python-cli', skipInstall: true })
+			expect(process.exitCode).toBe(1)
+			expect(errSpy.mock.calls.flat().join('\n')).toContain(`"${name}"`)
+		} finally {
+			errSpy.mockRestore()
+			logSpy.mockRestore()
+		}
+		expect(await fs.pathExists(target)).toBe(false)
+	})
+
+	it('refuses in a dry run too, without printing a file list', async () => {
+		const target = join(newTmpDir(), 'logging')
+		const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+		try {
+			await setupProject({
+				directory: target,
+				preset: 'python-library',
+				dryRun: true,
+				skipInstall: true,
+			})
+			expect(process.exitCode).toBe(1)
+			expect(logSpy).not.toHaveBeenCalled()
+		} finally {
+			errSpy.mockRestore()
+			logSpy.mockRestore()
+		}
+		expect(await fs.pathExists(target)).toBe(false)
+	})
+
+	it('still previews a safe name', async () => {
+		const target = join(newTmpDir(), 'my-py-lib')
+		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+		try {
+			await setupProject({
+				directory: target,
+				preset: 'python-library',
+				dryRun: true,
+				skipInstall: true,
+			})
+			expect(process.exitCode).toBeUndefined()
+			const payload = JSON.parse(logSpy.mock.calls.at(-1)?.[0] as string)
+			expect(payload.config.language).toBe('python')
+		} finally {
+			logSpy.mockRestore()
+		}
+	})
 })
 
 describe('setup --preset', () => {
