@@ -50,7 +50,10 @@ describe('goPackageName', () => {
 		// #1102, #1136: version suffixes and names Go reserves.
 		['github.com/acme/thing/v2', 'thing'],
 		['example.com/thing/v12', 'thing'],
-		['example.com/v2', 'v2'],
+		// #1147: a lone version element has no name before it, so it gets the prefix.
+		['example.com/v2', 'pkgv2'],
+		['example.com/v12', 'pkgv12'],
+		['example.com/v1', 'v1'],
 		['example.com/go', 'pkggo'],
 		['example.com/func', 'pkgfunc'],
 		['example.com/go-type', 'pkgtype'],

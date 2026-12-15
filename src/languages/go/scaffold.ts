@@ -58,19 +58,25 @@ const RESERVED_PACKAGE_NAMES = new Set(
 	)
 )
 
+/** A major-version element (`v2`, `v12`): a path suffix, never a package name. */
+const MAJOR_VERSION = /^v([2-9]|[1-9]\d+)$/
+
 /**
  * The package name for a module path: its last element, lowercase letters and
  * digits only, with a conventional `go-` prefix dropped (`go-common` → `common`).
  * A `/v2`-style major version suffix isn't a name, so the element before it is
- * used. A leading digit or a reserved word gets a `pkg` prefix.
+ * used. A leading digit, a reserved word or a lone version element (a module
+ * `example.com/v2`, whose only name is `v2`) gets a `pkg` prefix.
  */
 export function goPackageName(modulePath: string): string {
 	const elements = modulePath.split('/')
-	if (elements.length > 2 && /^v([2-9]|[1-9]\d+)$/.test(elements.at(-1) ?? '')) elements.pop()
+	if (elements.length > 2 && MAJOR_VERSION.test(elements.at(-1) ?? '')) elements.pop()
 	const last = (elements.at(-1) ?? '').toLowerCase().replace(/^go-/, '')
 	const ident = last.replace(/[^a-z0-9]/g, '')
 	if (ident.length === 0) return 'lib'
-	return /^\d/.test(ident) || RESERVED_PACKAGE_NAMES.has(ident) ? `pkg${ident}` : ident
+	return /^\d/.test(ident) || RESERVED_PACKAGE_NAMES.has(ident) || MAJOR_VERSION.test(ident)
+		? `pkg${ident}`
+		: ident
 }
 
 function goMod(modulePath: string): string {
