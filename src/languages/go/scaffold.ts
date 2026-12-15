@@ -49,15 +49,28 @@ export function goModulePath(projectName: string): string {
 }
 
 /**
+ * Names a library package can't take: Go's keywords, `main` (a command),
+ * `init` (can't be imported) and `documentation` (go build ignores the files).
+ */
+const RESERVED_PACKAGE_NAMES = new Set(
+	'break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var main init documentation'.split(
+		' '
+	)
+)
+
+/**
  * The package name for a module path: its last element, lowercase letters and
  * digits only, with a conventional `go-` prefix dropped (`go-common` → `common`).
- * A leading digit gets a `pkg` prefix, since a package name is an identifier.
+ * A `/v2`-style major version suffix isn't a name, so the element before it is
+ * used. A leading digit or a reserved word gets a `pkg` prefix.
  */
 export function goPackageName(modulePath: string): string {
-	const last = (modulePath.split('/').at(-1) ?? '').toLowerCase().replace(/^go-/, '')
+	const elements = modulePath.split('/')
+	if (elements.length > 2 && /^v([2-9]|[1-9]\d+)$/.test(elements.at(-1) ?? '')) elements.pop()
+	const last = (elements.at(-1) ?? '').toLowerCase().replace(/^go-/, '')
 	const ident = last.replace(/[^a-z0-9]/g, '')
 	if (ident.length === 0) return 'lib'
-	return /^\d/.test(ident) ? `pkg${ident}` : ident
+	return /^\d/.test(ident) || RESERVED_PACKAGE_NAMES.has(ident) ? `pkg${ident}` : ident
 }
 
 function goMod(modulePath: string): string {

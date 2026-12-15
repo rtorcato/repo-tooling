@@ -9,6 +9,8 @@ Go is a partial language module: see the [supported stack](../guides/supported-s
 
 `doctor` and `fix` detect a Go module from a `go.mod` at the repo root and layer Go-specific checks on top of the language-agnostic ones (CI, Dependabot, CodeQL, GitHub repo settings). A `go.mod` beats a root `package.json` that ships no JS (no `main`, `exports` or `bin`), so a module whose `package.json` only drives tooling is still audited as Go.
 
+A JS app with a Go backend has no entry point either, so a `package.json` that depends on an app framework (`next`, `vite`, `nuxt`, `astro`, `@sveltejs/kit`, `@angular/core`, `@remix-run/dev`, `@react-router/dev` or `react-scripts`) stays JS. If the guess is wrong for your repo, set `"language": "go"` or `"js"` in `.repo-tooling.json`'s `record.config`; it wins while that language's manifest is there. A repo is audited as one language, but Dependabot covers both: `npm` and `gomod`.
+
 The standard here is **golangci-lint v2 for lint, gofmt for format, `go vet`, and `go test -race`**, with Dependabot on `gomod` and `github-actions`.
 
 ## Scaffolding
@@ -27,6 +29,8 @@ The project name becomes the module path when it already looks like one (`github
 - `.github/workflows/ci.yml` (see below), Dependabot (`gomod` + `github-actions`), CodeQL (`go`)
 - `.githooks/pre-commit` (`gofmt -l`, `go vet`) and `.githooks/pre-push` (`golangci-lint run`, `go test -race`)
 - README and the AI agent files
+
+The package name is the module path's last element (the one before it for a `/v2`-style suffix), with a `pkg` prefix when Go reserves the word (`go`, `func`, `main`).
 
 An existing `go.mod` is left untouched, and no source files are written beside it. There is no release automation: a Go module releases by pushing a semver tag.
 
@@ -57,7 +61,7 @@ Dependabot and CodeQL come from the base checks: the canonical Dependabot config
 
 `fix go-ci` (and the preset) write a `ci.yml` with two jobs behind the `ci` gate, every action SHA-pinned:
 
-- **lint**: golangci-lint v2, pinned to a release, on the latest Go.
+- **lint**: golangci-lint v2, pinned to a release, on the latest Go. When `go.mod` declares a later release than that, lint runs on it and builds golangci-lint from source (`install-mode: goinstall`), because the prebuilt binary refuses a newer module.
 - **test**: on the `go.mod` floor and the latest Go, `go mod tidy` must leave `go.mod`/`go.sum` unchanged, then `gofmt -l`, `go vet ./...`, `go build -trimpath ./...` and `go test -race -count=1 ./...`.
 
 The latest Go release is a constant in repo-tooling, bumped when Go ships a minor. `fix go-gitlab-ci` writes the GitLab equivalent: lint in the `golangci/golangci-lint` image, tests in `golang`.

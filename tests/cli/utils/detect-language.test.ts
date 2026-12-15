@@ -91,6 +91,35 @@ describe('detectLanguage', () => {
 		expect(await detectLanguage(dir)).toBe('js')
 	})
 
+	// #1102: a private Vite or Next app has no entry point either.
+	it.each([
+		['dependencies', 'next'],
+		['devDependencies', 'vite'],
+	])('keeps js when %s has %s next to go.mod', async (field, name) => {
+		const dir = newTmpDir()
+		await fs.writeJson(join(dir, 'package.json'), { private: true, [field]: { [name]: '1' } })
+		await fs.writeFile(join(dir, 'go.mod'), 'module example.com/x\n')
+		expect(await detectLanguage(dir)).toBe('js')
+	})
+
+	it.each([
+		['js', {}],
+		['go', { dependencies: { next: '1' } }],
+	])('lets a declared %s settle package.json + go.mod', async (language, pkg) => {
+		const dir = newTmpDir()
+		await fs.writeJson(join(dir, 'package.json'), pkg)
+		await fs.writeFile(join(dir, 'go.mod'), 'module example.com/x\n')
+		await fs.writeJson(join(dir, '.repo-tooling.json'), { record: { config: { language } } })
+		expect(await detectLanguage(dir)).toBe(language)
+	})
+
+	it('ignores a declared js with no package.json', async () => {
+		const dir = newTmpDir()
+		await fs.writeFile(join(dir, 'go.mod'), 'module example.com/x\n')
+		await fs.writeJson(join(dir, '.repo-tooling.json'), { config: { language: 'js' } })
+		expect(await detectLanguage(dir)).toBe('go')
+	})
+
 	it.each(['main', 'exports', 'bin'])(
 		'keeps js when package.json declares %s next to Package.swift',
 		async (field) => {

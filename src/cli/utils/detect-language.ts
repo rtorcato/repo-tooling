@@ -24,6 +24,10 @@ export type DetectedLanguage =
  * own language (#633, #1090, #1093, #1095).
  * With no `package.json` at all, a Gradle script gets no priority: a Python or
  * Perl repo with one keeps its language.
+ *
+ * Beside a `go.mod`, a `package.json` that depends on an app framework is a JS
+ * app with a Go backend and stays JS (#1102). Where the guess is wrong, the
+ * lockfile's `language: "js"` or `"go"` settles it.
  */
 const GRADLE_MARKERS = ['settings.gradle.kts', 'build.gradle.kts'] as const
 
@@ -37,6 +41,26 @@ const MARKERS: ReadonlyArray<[DetectedLanguage, readonly string[]]> = [
 	['rust', ['Cargo.toml']],
 ]
 
+/** A private app has no `main`/`exports`/`bin`; its framework is what says it ships JS. */
+const APP_FRAMEWORKS = [
+	'next',
+	'vite',
+	'nuxt',
+	'astro',
+	'@sveltejs/kit',
+	'@angular/core',
+	'@remix-run/dev',
+	'@react-router/dev',
+	'react-scripts',
+]
+
+async function isJsAppBesideGo(dir: string): Promise<boolean> {
+	if (!(await fs.pathExists(path.join(dir, 'go.mod')))) return false
+	const pkg = await fs.readJson(path.join(dir, 'package.json')).catch(() => null)
+	const dependencies = { ...pkg?.dependencies, ...pkg?.devDependencies }
+	return APP_FRAMEWORKS.some((name) => name in dependencies)
+}
+
 /** True when `package.json` declares a JS entry point — the repo ships JS, not just tooling. */
 async function shipsJs(dir: string): Promise<boolean> {
 	const pkg = await fs.readJson(path.join(dir, 'package.json')).catch(() => null)
@@ -44,19 +68,33 @@ async function shipsJs(dir: string): Promise<boolean> {
 }
 
 /**
- * True when the repo's lockfile declares `language: "none"` (#1010): a shell or
- * Docker repo saying it has no language stack. That declaration beats any marker,
- * so a stray `package.json` for a docs site doesn't pull in the JS suite. Read
- * raw rather than through `readLockfile`, which imports this module's callers.
+ * The language the repo's lockfile declares, or undefined. Read raw rather than
+ * through `readLockfile`, which imports this module's callers.
+ */
+async function declaredLanguage(dir: string): Promise<string | undefined> {
+	const raw = await fs.readJson(path.join(dir, '.repo-tooling.json')).catch(() => null)
+	return (raw?.record?.config ?? raw?.config)?.language
+}
+
+/**
+ * True for `language: "none"` (#1010): a shell or Docker repo saying it has no
+ * language stack. That declaration beats any marker, so a stray `package.json`
+ * for a docs site doesn't pull in the JS suite.
  */
 async function declaresNoLanguage(dir: string): Promise<boolean> {
-	const raw = await fs.readJson(path.join(dir, '.repo-tooling.json')).catch(() => null)
-	return (raw?.record?.config ?? raw?.config)?.language === 'none'
+	return (await declaredLanguage(dir)) === 'none'
 }
 
 export async function detectLanguage(dir: string): Promise<DetectedLanguage> {
-	if (await declaresNoLanguage(dir)) return 'unknown'
-	if (!(await shipsJs(dir))) {
+	const declared = await declaredLanguage(dir)
+	if (declared === 'none') return 'unknown'
+	// The two that share a root often enough to need a say (#1102), and only while
+	// their manifest is there to back it.
+	if (declared === 'js' || declared === 'go') {
+		const manifest = declared === 'js' ? 'package.json' : 'go.mod'
+		if (await fs.pathExists(path.join(dir, manifest))) return declared
+	}
+	if (!(await shipsJs(dir)) && !(await isJsAppBesideGo(dir))) {
 		for (const [language, marker] of [
 			['swift', 'Package.swift'],
 			['go', 'go.mod'],

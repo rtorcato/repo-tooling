@@ -6,6 +6,7 @@ import {
 	dependabotAutomergeWorkflowFor,
 	DEPENDABOT_CONFIG,
 	dependabotConfigDeltas,
+	dependabotEcosystemFor,
 	detectContainerEcosystems,
 	dependabotIgnoreRules,
 	findDependabotIgnoreRules,
@@ -538,6 +539,35 @@ describe('behindShaPins (#886)', () => {
 		const existing = `uses: actions/checkout@v6\nuses: dependabot/fetch-metadata@${sha}\n`
 		expect(behindShaPins(rendered, existing)).toEqual([])
 		expect(behindShaPins(rendered, `uses: actions/checkout@${sha} # v7.0.1\n`)).toEqual([])
+	})
+})
+
+describe('package.json beside go.mod (#1102)', () => {
+	it.each([
+		['a JS app', { dependencies: { next: '1' } }, ['npm', 'gomod']],
+		['a Go module with JS tooling', { devDependencies: { husky: '1' } }, ['gomod', 'npm']],
+		['a Go module with a scripts-only package.json', { scripts: { docs: 'x' } }, ['gomod']],
+	])('covers the manifests of %s', async (_name, pkg, expected) => {
+		const dir = newTmpDir()
+		await fs.writeJson(join(dir, 'package.json'), pkg)
+		await fs.writeFile(join(dir, 'go.mod'), 'module example.com/x\n')
+		const ecosystem = (await dependabotEcosystemFor(dir)) as string
+		await generateDependabotConfig(dir, ecosystem)
+		const content = await fs.readFile(join(dir, '.github', 'dependabot.yml'), 'utf-8')
+		const written = [...content.matchAll(/package-ecosystem: (\S+)/g)].map((m) => m[1])
+		expect(written).toEqual([...expected, 'github-actions'])
+		const containers = await detectContainerEcosystems(dir)
+		expect(dependabotConfigDeltas(content, ecosystem, containers)).toEqual([])
+	})
+
+	it('reports the second manifest as missing', async () => {
+		const dir = newTmpDir()
+		await fs.writeJson(join(dir, 'package.json'), { main: './index.js' })
+		await fs.writeFile(join(dir, 'go.mod'), 'module example.com/x\n')
+		const containers = await detectContainerEcosystems(dir)
+		expect(dependabotConfigDeltas(DEPENDABOT_CONFIG, 'npm', containers)).toEqual([
+			'missing `gomod` ecosystem',
+		])
 	})
 })
 
