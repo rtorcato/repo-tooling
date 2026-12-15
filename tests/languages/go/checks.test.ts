@@ -134,7 +134,7 @@ describe('checkGoCI', () => {
 			const dir = newTmpDir()
 			await ciFor(dir, 'module example.com/x\n\ngo 1.29.0\n')
 			const fixer = GO_FIXERS.find((f) => f.target === 'go-ci')
-			await fixer?.run({ targetDir: dir } as never)
+			await fixer?.run({ targetDir: dir, result: await checkGoCI(dir) } as never)
 			expect((await checkGoCI(dir)).status).toBe('ok')
 		})
 
