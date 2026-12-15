@@ -24,6 +24,9 @@ const LATEST_PYTHON = '3.13'
 /** The oldest interpreter to assume when pyproject declares no floor. */
 const DEFAULT_FLOOR = '3.10'
 
+/** The pip-flow dependency manifest CI installs when the repo has one (#1134). */
+const REQUIREMENTS_FILE = 'requirements.txt'
+
 export interface PythonProject {
 	/**
 	 * Interpreter versions for the test matrix, oldest first. Two points — the
@@ -38,6 +41,13 @@ export interface PythonProject {
 	 * lockfile pins. Anything else keeps the plain pip flow.
 	 */
 	uv: boolean
+	/**
+	 * A `requirements.txt` sits next to pyproject.toml (#1134). The pip flow installs
+	 * it before the project and the tools, so a repo that declares its dependencies
+	 * there doesn't die with `ImportError` on the first third-party import. Absent
+	 * (or false) keeps the CI exactly as it was.
+	 */
+	requirements?: boolean
 }
 
 const minorOf = (version: string): number => Number.parseInt(version.split('.')[1] ?? '0', 10)
@@ -47,7 +57,11 @@ const minorOf = (version: string): number => Number.parseInt(version.split('.')[
  * a TOML parser: this is one key, and a parser is a dependency the CLI would
  * carry solely to read it.
  */
-export function parsePyproject(contents: string, hasUvLock = false): PythonProject {
+export function parsePyproject(
+	contents: string,
+	hasUvLock = false,
+	hasRequirements = false
+): PythonProject {
 	// PEP 621 `requires-python = ">=3.10"`, or Poetry's
 	// `python = "^3.11"` under [tool.poetry.dependencies].
 	const constraint =
@@ -66,16 +80,21 @@ export function parsePyproject(contents: string, hasUvLock = false): PythonProje
 		hasUvLock ||
 		(!/^[ \t]*\[tool\.poetry\b/m.test(contents) &&
 			/^[ \t]*(\[(tool\.uv|dependency-groups)\b|dependency-groups[ \t]*\.)/m.test(contents))
-	return { pythonVersions: versions, uv }
+	return { pythonVersions: versions, uv, requirements: hasRequirements }
 }
 
 export async function readPyproject(dir: string): Promise<PythonProject> {
 	const filepath = path.join(dir, 'pyproject.toml')
 	const hasUvLock = await fs.pathExists(path.join(dir, 'uv.lock'))
+	const hasRequirements = await fs.pathExists(path.join(dir, REQUIREMENTS_FILE))
 	if (!(await fs.pathExists(filepath))) {
-		return { pythonVersions: [DEFAULT_FLOOR, LATEST_PYTHON], uv: hasUvLock }
+		return {
+			pythonVersions: [DEFAULT_FLOOR, LATEST_PYTHON],
+			uv: hasUvLock,
+			requirements: hasRequirements,
+		}
 	}
-	return parsePyproject(await fs.readFile(filepath, 'utf-8'), hasUvLock)
+	return parsePyproject(await fs.readFile(filepath, 'utf-8'), hasUvLock, hasRequirements)
 }
 
 /** Checkout + interpreter. `cache: pip` keys off the manifests pip resolves from. */
@@ -146,6 +165,11 @@ ${project.pythonVersions.map((v) => `          - '${v}'`).join('\n')}`
 
 export function pythonGithubJobs(project: PythonProject): CiJob[] {
 	if (project.uv) return uvGithubJobs(project)
+	// Before the project install, so a pinned requirement wins over whatever
+	// `pip install -e .` would resolve on its own.
+	const installRequirements = project.requirements
+		? `          pip install -r ${REQUIREMENTS_FILE}\n`
+		: ''
 	return [
 		{
 			id: 'lint',
@@ -170,7 +194,7 @@ export function pythonGithubJobs(project: PythonProject): CiJob[] {
       - name: 📦 Install project and mypy
         run: |
           pip install --upgrade pip
-          pip install -e .
+${installRequirements}          pip install -e .
           pip install mypy
 
       - name: 🔎 mypy
@@ -191,7 +215,7 @@ export function pythonGithubJobs(project: PythonProject): CiJob[] {
       - name: 📦 Install project and pytest
         run: |
           pip install --upgrade pip
-          pip install -e .
+${installRequirements}          pip install -e .
           pip install pytest
 
       - name: 🧪 pytest
@@ -282,7 +306,12 @@ cache:
 			{
 				id: 'test',
 				stage: 'test',
-				script: ['pip install -e .', 'pip install pytest', 'pytest'],
+				script: [
+					...(project.requirements ? [`pip install -r ${REQUIREMENTS_FILE}`] : []),
+					'pip install -e .',
+					'pip install pytest',
+					'pytest',
+				],
 			},
 		],
 	}
