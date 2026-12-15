@@ -137,6 +137,27 @@ describe('python fixers', () => {
 		expect(results.find((r) => r.check === 'Pre-push hook')?.status).toBe('ok')
 	})
 
+	// uv installs the dev tools into `.venv`, which a hook never has on PATH (#1112).
+	it.each([
+		['uv.lock', ''],
+		['pyproject.toml', '[dependency-groups]\ndev = ["ruff"]\n'],
+	])('python-git-hooks goes through uv run when %s marks a uv repo', async (file, body) => {
+		const dir = newTmpDir()
+		await fs.writeFile(join(dir, file), body)
+		await fixer('python-git-hooks').run(ctx(dir))
+
+		const preCommit = await fs.readFile(join(dir, '.githooks/pre-commit'), 'utf-8')
+		expect(preCommit).toContain('uv run ruff format\nuv run ruff check --fix')
+		const prePush = await fs.readFile(join(dir, '.githooks/pre-push'), 'utf-8')
+		expect(prePush).toContain('uv run ruff check\nuv run mypy .\nuv run pytest')
+	})
+
+	it('python-git-hooks calls the tools directly in a pip repo', async () => {
+		const dir = await pythonRepo(newTmpDir())
+		await fixer('python-git-hooks').run(ctx(dir))
+		expect(await fs.readFile(join(dir, '.githooks/pre-commit'), 'utf-8')).not.toContain('uv run')
+	})
+
 	// No .git in the temp dir: an unguarded `git config` would walk up and
 	// rewrite whatever repo the tmp dir happens to sit inside.
 	it('python-git-hooks does not touch git config outside a repo', async () => {

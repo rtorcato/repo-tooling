@@ -845,12 +845,13 @@ describe('setup language prompt', () => {
 			await setupProject({ directory: dir, skipInstall: true })
 			const question = languageQuestion(spy)
 			const choices = question.choices as Array<{ name: string; value: string }>
-			expect(choices.map((c) => c.value)).toEqual(['js', 'swift', 'python', 'perl', 'kotlin'])
+			expect(choices.map((c) => c.value)).toEqual(['js', 'swift', 'python', 'go', 'perl', 'kotlin'])
 			expect(choices.find((c) => c.value === 'kotlin')?.name).toMatch(/no setup preset yet/)
 			expect(choices.find((c) => c.value === 'js')?.name).toBe('JavaScript/TypeScript')
-			// Swift (#288) and Python (#1089) are fully scaffoldable, so they get a bare label like JS.
+			// Swift (#288), Python (#1089) and Go (#1093) scaffold, so they get a bare label like JS.
 			expect(choices.find((c) => c.value === 'swift')?.name).toBe('Swift')
 			expect(choices.find((c) => c.value === 'python')?.name).toBe('Python')
+			expect(choices.find((c) => c.value === 'go')?.name).toBe('Go')
 			// Perl (#289) audits and fixes, but doesn't scaffold yet.
 			expect(choices.find((c) => c.value === 'perl')?.name).toMatch(/no setup preset yet/)
 		} finally {
@@ -922,6 +923,39 @@ describe('setup language prompt', () => {
 		expect(await fs.pathExists(join(dir, 'pyproject.toml'))).toBe(true)
 		expect(await fs.pathExists(join(dir, 'package.json'))).toBe(false)
 		expect(await fs.pathExists(join(dir, 'uv.lock'))).toBe(false)
+	})
+
+	// Go has one shape (#1093), so the wizard asks only for the name.
+	it('asks Go only for a name, then scaffolds go-library', async () => {
+		const dir = newTmpDir()
+		const spy = mockPrompt({ language: 'go' }, { projectName: 'github.com/acme/widget' })
+		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+		try {
+			await setupProject({ directory: dir, skipInstall: true })
+		} finally {
+			logSpy.mockRestore()
+		}
+		const [questions] = spy.mock.calls[1] as [Array<Record<string, unknown>>]
+		expect(questions.map((q) => q.name)).toEqual(['projectName'])
+		expect(await fs.readFile(join(dir, 'go.mod'), 'utf-8')).toContain(
+			'module github.com/acme/widget'
+		)
+		expect(await fs.pathExists(join(dir, 'widget_test.go'))).toBe(true)
+		const lock = await fs.readJson(join(dir, '.repo-tooling.json'))
+		expect(lock.record.config).toMatchObject({ language: 'go', projectType: 'library' })
+	})
+
+	it('scaffolds --preset go-library without pnpm or a package.json', async () => {
+		const dir = newTmpDir()
+		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+		try {
+			await setupProject({ directory: dir, preset: 'go-library', yes: true })
+		} finally {
+			logSpy.mockRestore()
+		}
+		expect(await fs.pathExists(join(dir, 'go.mod'))).toBe(true)
+		expect(await fs.pathExists(join(dir, '.golangci.yml'))).toBe(true)
+		expect(await fs.pathExists(join(dir, 'package.json'))).toBe(false)
 	})
 
 	it('records the chosen language in the lockfile instead of a hardcoded js', async () => {

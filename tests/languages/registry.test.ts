@@ -6,7 +6,7 @@ describe('resolveLanguageModule', () => {
 		expect(resolveLanguageModule('unknown')).toBeNull()
 	})
 
-	it.each(['js', 'swift', 'python', 'perl', 'kotlin'] as const)(
+	it.each(['js', 'swift', 'python', 'perl', 'go', 'kotlin'] as const)(
 		'resolves %s to its own module',
 		(id) => {
 			expect(resolveLanguageModule(id)?.id).toBe(id)
@@ -25,5 +25,7 @@ describe('resolveLanguageModule', () => {
 	it('carries the CodeQL matrix identifier the code-scanning workflow uses', () => {
 		expect(LANGUAGES.js.codeqlLanguages).toEqual(['javascript-typescript'])
 		expect(LANGUAGES.perl.codeqlLanguages).toEqual([]) // CodeQL has no Perl analyzer
+		expect(LANGUAGES.go.codeqlLanguages).toEqual(['go'])
+		expect(LANGUAGES.go.dependabotEcosystem).toBe('gomod')
 	})
 })

@@ -16,6 +16,8 @@ import {
 	findNpmPublishJob,
 	NPM_OIDC_CHECK,
 } from '../../languages/js/npm-trust.js'
+import { GO_GIT_HOOKS, runGoChecks } from '../../languages/go/checks.js'
+import { readGoModule, renderGoWorkflow } from '../../languages/go/ci.js'
 import { runKotlinChecks } from '../../languages/kotlin/checks.js'
 import { renderKotlinWorkflow } from '../../languages/kotlin/ci.js'
 import { PERL_GIT_HOOKS, runPerlChecks } from '../../languages/perl/checks.js'
@@ -592,7 +594,7 @@ async function runChecks(
 				status: 'ok',
 				detail: languageModule
 					? `detected ${languageModule.label} — running language-agnostic checks; ${languageModule.label}-specific checks land with its module`
-					: 'no language marker (package.json, Package.swift, pyproject.toml, cpanfile, settings.gradle.kts, …) — running language-agnostic checks only',
+					: 'no language marker (package.json, Package.swift, pyproject.toml, cpanfile, go.mod, settings.gradle.kts, …) — running language-agnostic checks only',
 			},
 			// hooks: null — guessing a hook convention would nag every repo with a
 			// fix target that doesn't exist.
@@ -681,6 +683,32 @@ async function runChecks(
 				codeqlLanguages: languageModule.codeqlLanguages,
 			})),
 			...(await runPerlChecks(targetDir)),
+		]
+		return applyExceptions(demoteDeclined(results, lock), lock)
+	}
+
+	// Go suite (#1093): same shape as the others — base checks plus the module's
+	// own, nothing JS-shaped. Dependabot (`gomod`) and CodeQL (`go`) come from
+	// the base suite through the registry entry.
+	if (languageModule.id === 'go') {
+		const results: CheckResult[] = [
+			{
+				check: 'language',
+				status: 'ok',
+				detail: 'detected Go (go.mod)',
+			},
+			...(await runBaseChecks(targetDir, lock, {
+				hooks: GO_GIT_HOOKS,
+				// A Go module is public source fetched through the module proxy, so
+				// badges apply. No fixer: `fix badges` derives the block from
+				// package.json name and repository, which a Go repo hasn't got.
+				badges: { audience: 'public', fixTarget: null },
+				presetWorkflow: renderGoWorkflow(await readGoModule(targetDir)),
+				language,
+				offline,
+				codeqlLanguages: languageModule.codeqlLanguages,
+			})),
+			...(await runGoChecks(targetDir)),
 		]
 		return applyExceptions(demoteDeclined(results, lock), lock)
 	}

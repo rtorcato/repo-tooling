@@ -116,6 +116,21 @@ const PERL_FIX_TARGETS: Record<string, string> = {
 	// `lockfile` too — see the note at the top of src/languages/perl/fixers.ts.
 }
 
+/** The same shadowing for the Go module (#1093). */
+const GO_FIX_TARGETS: Record<string, string> = {
+	'Git hooks': 'go-git-hooks',
+	'Pre-push hook': 'go-git-hooks',
+	'GitHub Actions': 'go-ci',
+	'GitLab CI': 'go-gitlab-ci',
+	'Go CI': 'go-ci',
+	'golangci-lint': 'golangci-lint',
+	'Go .gitignore': 'go-gitignore',
+	lockfile: 'go-lockfile',
+	// `Go module`, `Go tests` and `Action pins` are deliberately absent: the
+	// module path, the tests and another repo's commit SHA are content only the
+	// project can supply. Their own hints say what to do.
+}
+
 /** The same shadowing for the Kotlin module (#1090). */
 const KOTLIN_FIX_TARGETS: Record<string, string> = {
 	'GitHub Actions': 'kotlin-ci',
@@ -131,6 +146,7 @@ const FIX_TARGETS_BY_LANGUAGE: Record<string, Record<string, string>> = {
 	swift: SWIFT_FIX_TARGETS,
 	python: PYTHON_FIX_TARGETS,
 	perl: PERL_FIX_TARGETS,
+	go: GO_FIX_TARGETS,
 	kotlin: KOTLIN_FIX_TARGETS,
 }
 
@@ -249,6 +265,7 @@ export function lockfilePatchForTarget(
 		case 'swift-git-hooks':
 		case 'python-git-hooks':
 		case 'perl-git-hooks':
+		case 'go-git-hooks':
 			return c.gitHooks ? null : { gitHooks: true }
 		case 'semantic-release':
 		case 'swift-release':

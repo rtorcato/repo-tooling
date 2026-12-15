@@ -30,6 +30,7 @@ Commitlint, Husky, Dependabot and CodeQL are part of what the default presets sc
 | Language | Detected from | What you get |
 | --- | --- | --- |
 | Swift | `Package.swift` | `doctor`, `fix` and the `swift-library` preset. See the [Swift guide](./swift.md). |
+| Go | `go.mod` | `doctor`, `fix` and the `go-library` preset. See [Go](../reference/go.md). |
 | Perl | `cpanfile`, `Makefile.PL`, `dist.ini` | `doctor` and `fix`. No `setup` preset. See [Perl](../reference/perl.md). |
 | Kotlin / Android | `settings.gradle.kts`, `build.gradle.kts` | `doctor` and `fix`. No `setup` preset. See [Kotlin](../reference/kotlin.md). |
 
