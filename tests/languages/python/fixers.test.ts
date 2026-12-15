@@ -228,3 +228,47 @@ describe('python-lockfile and uv-lock (#1089)', () => {
 		expect(getFixTargetForCheck('uv', 'python')).toBe('uv-lock')
 	})
 })
+
+describe('python-ci for a package below the repo root (#1114)', () => {
+	const file = '.github/workflows/python-packages-pylib.yml'
+
+	async function workspace() {
+		const root = newTmpDir()
+		const pkg = join(root, 'packages', 'pylib')
+		await fs.ensureDir(join(root, '.git'))
+		await fs.outputFile(join(root, '.github/workflows/ci.yml'), 'name: root\n')
+		await fs.ensureDir(join(pkg, 'tests'))
+		await pythonRepo(pkg)
+		return { root, pkg }
+	}
+	const testsStatus = async (pkg: string) =>
+		(await runDoctor(pkg)).find((r) => r.check === 'Python tests')?.status
+
+	it('writes a root workflow that works in the package, and the drift clears', async () => {
+		const { root, pkg } = await workspace()
+		expect(await testsStatus(pkg)).toBe('drift')
+
+		const { filesWritten } = await fixer('python-ci').run({ ...ctx(pkg), root })
+
+		expect(filesWritten).toEqual([join('..', '..', file)])
+		expect(await fs.pathExists(join(pkg, '.github'))).toBe(false)
+		expect(await fs.readFile(join(root, '.github/workflows/ci.yml'), 'utf-8')).toBe('name: root\n')
+		const workflow = await fs.readFile(join(root, file), 'utf-8')
+		expect(workflow).toContain('name: "Python (packages/pylib)"')
+		expect(workflow.match(/working-directory: "packages\/pylib"/g)).toHaveLength(3)
+		// Nothing may share a check name with the root ci.yml's required gate.
+		expect(workflow).not.toMatch(/^ {2}ci:/m)
+		expect(workflow).toMatch(/^ {2}python-packages-pylib:/m)
+		expect(await testsStatus(pkg)).toBe('ok')
+	})
+
+	it('leaves an edited workflow that still runs pytest alone', async () => {
+		const { root, pkg } = await workspace()
+		await fs.writeFile(join(root, file), 'run: pytest -x\n')
+
+		const { filesWritten } = await fixer('python-ci').run({ ...ctx(pkg), root })
+
+		expect(filesWritten).toEqual([])
+		expect(await fs.readFile(join(root, file), 'utf-8')).toBe('run: pytest -x\n')
+	})
+})

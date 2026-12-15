@@ -64,6 +64,15 @@ Each tool config is accepted in any of its standard homes — `ruff.toml`, `mypy
 
 A pnpm workspace can hold a Python package (a `pyproject.toml` at the root beside `package.json`, or one or two levels down). `doctor` audits each one and reports a `Python (<dir>)` row: `ok`, or `drift` naming the failing checks. CI is judged at the repo root, where the workflows live, and the root `.gitignore` is not re-checked. Run `doctor --directory <dir>` for the full Python report, and `fix --directory <dir>` to repair it.
 
+GitHub only runs workflows from the repo root, so CI for a package below it goes there too:
+
+```bash
+npx @rtorcato/repo-tooling fix python-ci --directory packages/pylib
+# writes .github/workflows/python-packages-pylib.yml at the repo root
+```
+
+The workflow runs the same lint, typecheck and test jobs with `working-directory: packages/pylib`, and leaves your `ci.yml` alone. Its jobs are not part of `ci.yml`'s `ci` gate. To block merges on them, add `python-packages-pylib`, that workflow's own gate job, to branch protection's required checks. A later `fix python-ci` leaves the file as it is while it still runs `pytest`; delete it to regenerate.
+
 Dependabot gets a block for each nested project too: `uv` where `uv.lock` is committed, `pip` otherwise. `fix dependabot` writes them and `doctor` flags a config without them.
 
 ## Configs
