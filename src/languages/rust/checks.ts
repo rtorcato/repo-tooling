@@ -75,7 +75,12 @@ const RUST_CI_GATES: ReadonlyArray<{ label: string; pattern: RegExp }> = [
 	},
 	{ label: '`cargo test`', pattern: cargo('(?:test|nextest)\\b') },
 	// The action runs `cargo deny check` without the workflow spelling it out.
-	{ label: '`cargo deny`', pattern: /\bcargo[\s-]deny(?:-action)?\b/ },
+	// Installing cargo-deny (or naming a step after it) runs nothing, so a bare
+	// mention doesn't count: it needs the `check` subcommand or the action (#1149).
+	{
+		label: '`cargo deny`',
+		pattern: /\bcargo[\s-]deny\b[^\n]*\bcheck\b|\buses:\s*['"]?[^\s'"]*cargo-deny-action\b/,
+	},
 ]
 
 export async function checkRustCI(dir: string): Promise<CheckResult> {
