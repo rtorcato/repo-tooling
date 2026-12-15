@@ -332,7 +332,7 @@ Implementation note: the preview is computed by shadow-running the fixer in a te
 | `milestones` | closes 100%-complete open milestones, then opens a rolling `next` one if none is left, via `gh api` (mutates the remote repo). Never deletes one. Explicit-only, and refuses to close anything when a workflow, in the working tree or on the default branch, runs on milestone close, since that publishes — see [milestone hygiene](./guides/git-flow.md#milestones) |
 | `codeowners` | `.github/CODEOWNERS` with commented examples |
 | `community-health` | `CONTRIBUTING.md`, `SECURITY.md`, PR + issue templates |
-| `lockfile` | records current tool choices in the repo-tooling lockfile |
+| `lockfile` | records current tool choices in the repo-tooling lockfile. On Go, Python, Swift and Rust the same command runs that language's own target (`go-lockfile`, `python-lockfile`, `swift-lockfile`, `rust-lockfile`). Kotlin and Perl have none, because there is no preset to record: `fix lockfile` says so and exits 1, and you write `.repo-tooling.json` by hand |
 
 **Build, bundling & monorepo**
 
