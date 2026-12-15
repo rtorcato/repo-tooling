@@ -25,7 +25,7 @@ Most tooling libraries give you one piece — just TypeScript configs, or just a
 
 > **Supported stack:** pnpm, Biome, Vitest, tsup, Changesets, GitHub Actions,
 > and the trunk and staged flows. Python (uv, Ruff, mypy, pytest) is
-> **supported** with `python-library` / `python-cli` presets. Swift, Go and Perl are **partial**
+> **supported** with `python-library` / `python-cli` presets. Swift, Go, Perl and Kotlin are **partial**
 > (`doctor` and `fix`, plus `swift-library` and `go-library` presets; no guarantees). Everything else is **unsupported**:
 > still usable through `rules.exceptions`, with no guarantees. See the
 > [supported stack](https://docs.torcato.dev/repo-tooling/docs/guides/supported-stack/).

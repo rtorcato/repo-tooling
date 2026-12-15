@@ -131,11 +131,23 @@ const GO_FIX_TARGETS: Record<string, string> = {
 	// project can supply. Their own hints say what to do.
 }
 
+/** The same shadowing for the Kotlin module (#1090). */
+const KOTLIN_FIX_TARGETS: Record<string, string> = {
+	'GitHub Actions': 'kotlin-ci',
+	'Gradle CI': 'kotlin-ci',
+	'GitLab CI': 'kotlin-gitlab-ci',
+	'Kotlin .gitignore': 'kotlin-gitignore',
+	// The wrapper, version catalog, ktlint and detekt checks are deliberately
+	// absent: each is a build-script edit only the project can make. Their own
+	// hints say what to do.
+}
+
 const FIX_TARGETS_BY_LANGUAGE: Record<string, Record<string, string>> = {
 	swift: SWIFT_FIX_TARGETS,
 	python: PYTHON_FIX_TARGETS,
 	perl: PERL_FIX_TARGETS,
 	go: GO_FIX_TARGETS,
+	kotlin: KOTLIN_FIX_TARGETS,
 }
 
 export function getFixTargetForCheck(checkName: string, language?: string): string | null {

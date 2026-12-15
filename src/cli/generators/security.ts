@@ -10,6 +10,34 @@ import { readEffectiveLockfile } from '../utils/extends.js'
 import type { DependabotOnPr } from '../utils/lockfile.js'
 
 /**
+ * Gradle's manifest block (#1090). Dependabot can't tell a runtime Gradle
+ * dependency from a build one, and takes no `versioning-strategy` for it, so
+ * there is no `dev-minor` tier: nothing here auto-merges.
+ */
+const GRADLE_BLOCK = `  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: monthly
+      time: "06:00"
+      timezone: Etc/UTC
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      production-minor:
+        update-types:
+          - minor
+          - patch
+      major-updates:
+        update-types:
+          - major
+
+`
+
+/**
  * The canonical dependency-update standard shared by every @rtorcato repo.
  *
  * `ecosystem` is the language's Dependabot `package-ecosystem` (#303) — null
@@ -26,7 +54,9 @@ function dependabotConfig(
 	const manifest =
 		ecosystem === null
 			? ''
-			: `  - package-ecosystem: ${ecosystem}
+			: ecosystem === 'gradle'
+				? GRADLE_BLOCK
+				: `  - package-ecosystem: ${ecosystem}
     directory: /
     schedule:
       interval: monthly
@@ -205,12 +235,18 @@ export function dependabotConfigDeltas(
 	ecosystem: string | null,
 	containers: ContainerEcosystems = NO_CONTAINERS
 ): string[] {
+	// A Gradle repo's groups are its own (the Kotlin and Compose plugins move
+	// together, say); what matters is that Gradle is covered at all.
 	const deltas =
-		ecosystem === null
-			? []
-			: ['production-minor', 'dev-minor', 'major-updates']
-					.filter((group) => !new RegExp(`^\\s*${group}:`, 'm').test(content))
-					.map((group) => `missing \`${group}\` group`)
+		ecosystem === 'gradle'
+			? /package-ecosystem:\s*["']?gradle["']?\s*$/m.test(content)
+				? []
+				: ['missing `gradle` ecosystem']
+			: ecosystem === null
+				? []
+				: ['production-minor', 'dev-minor', 'major-updates']
+						.filter((group) => !new RegExp(`^\\s*${group}:`, 'm').test(content))
+						.map((group) => `missing \`${group}\` group`)
 	// #1009: a repo with a Dockerfile gets no base-image updates without this.
 	for (const [name, dirs] of [
 		['docker', containers.docker],

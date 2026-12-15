@@ -6,7 +6,7 @@ describe('resolveLanguageModule', () => {
 		expect(resolveLanguageModule('unknown')).toBeNull()
 	})
 
-	it.each(['js', 'swift', 'python', 'perl', 'go'] as const)(
+	it.each(['js', 'swift', 'python', 'perl', 'go', 'kotlin'] as const)(
 		'resolves %s to its own module',
 		(id) => {
 			expect(resolveLanguageModule(id)?.id).toBe(id)

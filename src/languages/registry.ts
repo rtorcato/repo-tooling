@@ -66,6 +66,13 @@ export const LANGUAGES: Record<LanguageModule['id'], LanguageModule> = {
 		dependabotEcosystem: null,
 		supported: true,
 	},
+	kotlin: {
+		id: 'kotlin',
+		label: 'Kotlin/Android',
+		codeqlLanguages: ['java-kotlin'],
+		dependabotEcosystem: 'gradle',
+		supported: true,
+	},
 }
 
 /**

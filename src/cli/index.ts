@@ -17,7 +17,7 @@ const program = new Command()
 program
 	.name('@rtorcato/repo-tooling')
 	.description(
-		'🛠️  Scaffold and audit project tooling: JavaScript/TypeScript, Swift, Python, Perl and Go'
+		'🛠️  Scaffold and audit project tooling: JavaScript/TypeScript, Swift, Python, Perl, Go and Kotlin'
 	)
 	.version(await getToolVersion())
 

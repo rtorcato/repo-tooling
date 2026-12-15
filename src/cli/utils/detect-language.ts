@@ -1,7 +1,7 @@
 import path from 'node:path'
 import fs from 'fs-extra'
 
-export type DetectedLanguage = 'js' | 'swift' | 'perl' | 'python' | 'go' | 'unknown'
+export type DetectedLanguage = 'js' | 'swift' | 'perl' | 'python' | 'go' | 'kotlin' | 'unknown'
 
 /**
  * Marker files that identify a repo's language, checked in order — first match
@@ -9,17 +9,22 @@ export type DetectedLanguage = 'js' | 'swift' | 'perl' | 'python' | 'go' | 'unkn
  * (#139, reaffirmed in #317 — the audit is root-only, but says so via
  * `detectNestedLanguages`). A dir with no marker → 'unknown' (base checks only).
  *
- * One exception to the order: `Package.swift` or `go.mod` beats a `package.json`
- * that ships no JS (no `main`/`exports`/`bin`) — a Swift package or Go module
- * whose root `package.json` only drives its docs site or tooling is a Swift or Go
- * repo (#633, #1093).
+ * One exception to the order: `Package.swift`, `go.mod` or a Gradle Kotlin
+ * script beats a `package.json` that ships no JS (no `main`/`exports`/`bin`) —
+ * a Swift package, Go module or Gradle build whose root `package.json` only
+ * drives its docs site or tooling keeps its own language (#633, #1090, #1093).
+ * With no `package.json` at all, a Gradle script gets no priority: a Python or
+ * Perl repo with one keeps its language.
  */
+const GRADLE_MARKERS = ['settings.gradle.kts', 'build.gradle.kts'] as const
+
 const MARKERS: ReadonlyArray<[DetectedLanguage, readonly string[]]> = [
 	['js', ['package.json']],
 	['swift', ['Package.swift']],
 	['perl', ['cpanfile', 'Makefile.PL', 'dist.ini']],
 	['python', ['pyproject.toml', 'setup.py']],
 	['go', ['go.mod']],
+	['kotlin', GRADLE_MARKERS],
 ]
 
 /** True when `package.json` declares a JS entry point — the repo ships JS, not just tooling. */
@@ -41,11 +46,18 @@ async function declaresNoLanguage(dir: string): Promise<boolean> {
 
 export async function detectLanguage(dir: string): Promise<DetectedLanguage> {
 	if (await declaresNoLanguage(dir)) return 'unknown'
-	for (const [language, marker] of [
-		['swift', 'Package.swift'],
-		['go', 'go.mod'],
-	] as const) {
-		if ((await fs.pathExists(path.join(dir, marker))) && !(await shipsJs(dir))) return language
+	if (!(await shipsJs(dir))) {
+		for (const [language, marker] of [
+			['swift', 'Package.swift'],
+			['go', 'go.mod'],
+		] as const) {
+			if (await fs.pathExists(path.join(dir, marker))) return language
+		}
+		if (await fs.pathExists(path.join(dir, 'package.json'))) {
+			for (const marker of GRADLE_MARKERS) {
+				if (await fs.pathExists(path.join(dir, marker))) return 'kotlin'
+			}
+		}
 	}
 	for (const [language, candidates] of MARKERS) {
 		for (const candidate of candidates) {

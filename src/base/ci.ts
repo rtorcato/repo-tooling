@@ -224,6 +224,23 @@ export function renderGitHubWorkflow(
  * here and each language module contributes its `codeqlLanguages`.
  */
 export function renderCodeQLWorkflow(languages: readonly string[]): string {
+	// Kotlin is analysed from a build, so it needs a JDK before and a build after init.
+	const compiled = languages.includes('java-kotlin')
+	const jdk = compiled
+		? `
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+`
+		: ''
+	const build = compiled
+		? `
+      - name: Build
+        uses: github/codeql-action/autobuild@v3
+`
+		: ''
 	return pinActions(`name: CodeQL
 
 on:
@@ -251,12 +268,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-
+${jdk}
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v3
         with:
           languages: \${{ matrix.language }}
-
+${build}
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v3
         with:
