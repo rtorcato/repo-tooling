@@ -59,6 +59,14 @@ export const LANGUAGES: Record<LanguageModule['id'], LanguageModule> = {
 		dependabotEcosystem: 'gomod',
 		supported: true,
 	},
+	rust: {
+		id: 'rust',
+		label: 'Rust',
+		codeqlLanguages: ['rust'],
+		// Dependabot's `rust-toolchain` block is added alongside it by the generator.
+		dependabotEcosystem: 'cargo',
+		supported: true,
+	},
 	perl: {
 		id: 'perl',
 		label: 'Perl',
@@ -77,7 +85,7 @@ export const LANGUAGES: Record<LanguageModule['id'], LanguageModule> = {
 
 /**
  * Resolve the module for a detected language, or null for `unknown` — a repo
- * with no marker (C++, Rust, a README) gets the base suite only, never JS (#632).
+ * with no marker (C++, Ruby, a README) gets the base suite only, never JS (#632).
  * A fresh, empty dir never arrives as `unknown`: `detectAuditLanguage` audits
  * it as JS, and setup's language picker defaults it to JS itself.
  */

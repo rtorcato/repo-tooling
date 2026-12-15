@@ -9,7 +9,7 @@ Go is a partial language module: see the [supported stack](../guides/supported-s
 
 `doctor` and `fix` detect a Go module from a `go.mod` at the repo root and layer Go-specific checks on top of the language-agnostic ones (CI, Dependabot, CodeQL, GitHub repo settings). A `go.mod` beats a root `package.json` that ships no JS (no `main`, `exports` or `bin`), so a module whose `package.json` only drives tooling is still audited as Go.
 
-A JS app with a Go backend has no entry point either, so a `package.json` that depends on an app framework (`next`, `vite`, `nuxt`, `astro`, `@sveltejs/kit`, `@angular/core`, `@remix-run/dev`, `@react-router/dev` or `react-scripts`) stays JS. If the guess is wrong for your repo, set `"language": "go"` or `"js"` in `.repo-tooling.json`'s `record.config`; it wins while that language's manifest is there. A repo is audited as one language, but Dependabot covers both: `npm` and `gomod`.
+A JS app with a Go or [Rust](./rust.md) backend has no entry point either, so a `package.json` that depends on an app framework (`next`, `vite`, `nuxt`, `astro`, `@sveltejs/kit`, `@angular/core`, `@remix-run/dev`, `@react-router/dev` or `react-scripts`) stays JS. If the guess is wrong for your repo, set `"language": "go"` or `"js"` in `.repo-tooling.json`'s `record.config`; it wins while that language's manifest is there. A repo is audited as one language, but Dependabot covers both: `npm` and `gomod`.
 
 The standard here is **golangci-lint v2 for lint, gofmt for format, `go vet`, and `go test -race`**, with Dependabot on `gomod` and `github-actions`.
 

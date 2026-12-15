@@ -845,7 +845,15 @@ describe('setup language prompt', () => {
 			await setupProject({ directory: dir, skipInstall: true })
 			const question = languageQuestion(spy)
 			const choices = question.choices as Array<{ name: string; value: string }>
-			expect(choices.map((c) => c.value)).toEqual(['js', 'swift', 'python', 'go', 'perl', 'kotlin'])
+			expect(choices.map((c) => c.value)).toEqual([
+				'js',
+				'swift',
+				'python',
+				'go',
+				'rust',
+				'perl',
+				'kotlin',
+			])
 			expect(choices.find((c) => c.value === 'kotlin')?.name).toMatch(/no setup preset yet/)
 			expect(choices.find((c) => c.value === 'js')?.name).toBe('JavaScript/TypeScript')
 			// Swift (#288), Python (#1089) and Go (#1093) scaffold, so they get a bare label like JS.
@@ -956,6 +964,24 @@ describe('setup language prompt', () => {
 		expect(await fs.pathExists(join(dir, 'go.mod'))).toBe(true)
 		expect(await fs.pathExists(join(dir, '.golangci.yml'))).toBe(true)
 		expect(await fs.pathExists(join(dir, 'package.json'))).toBe(false)
+	})
+
+	// Rust too (#1095).
+	it('asks Rust only for a name, then scaffolds rust-library', async () => {
+		const dir = newTmpDir()
+		const spy = mockPrompt({ language: 'rust' }, { projectName: 'widget' })
+		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+		try {
+			await setupProject({ directory: dir, skipInstall: true })
+		} finally {
+			logSpy.mockRestore()
+		}
+		const [questions] = spy.mock.calls[1] as [Array<Record<string, unknown>>]
+		expect(questions.map((q) => q.name)).toEqual(['projectName'])
+		expect(await fs.readFile(join(dir, 'Cargo.toml'), 'utf-8')).toContain('name = "widget"')
+		expect(await fs.pathExists(join(dir, 'package.json'))).toBe(false)
+		const lock = await fs.readJson(join(dir, '.repo-tooling.json'))
+		expect(lock.record.config).toMatchObject({ language: 'rust', projectType: 'library' })
 	})
 
 	it('records the chosen language in the lockfile instead of a hardcoded js', async () => {

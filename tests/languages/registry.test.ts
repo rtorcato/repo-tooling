@@ -6,7 +6,7 @@ describe('resolveLanguageModule', () => {
 		expect(resolveLanguageModule('unknown')).toBeNull()
 	})
 
-	it.each(['js', 'swift', 'python', 'perl', 'go', 'kotlin'] as const)(
+	it.each(['js', 'swift', 'python', 'perl', 'go', 'kotlin', 'rust'] as const)(
 		'resolves %s to its own module',
 		(id) => {
 			expect(resolveLanguageModule(id)?.id).toBe(id)
@@ -27,5 +27,7 @@ describe('resolveLanguageModule', () => {
 		expect(LANGUAGES.perl.codeqlLanguages).toEqual([]) // CodeQL has no Perl analyzer
 		expect(LANGUAGES.go.codeqlLanguages).toEqual(['go'])
 		expect(LANGUAGES.go.dependabotEcosystem).toBe('gomod')
+		expect(LANGUAGES.rust.codeqlLanguages).toEqual(['rust'])
+		expect(LANGUAGES.rust.dependabotEcosystem).toBe('cargo')
 	})
 })

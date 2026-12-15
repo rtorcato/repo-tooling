@@ -32,7 +32,7 @@ npx @rtorcato/repo-tooling setup --config-schema > project-config.schema.json
 npx @rtorcato/repo-tooling setup --preset library --dry-run
 ```
 
-Available presets: `minimal`, `library`, `web-app`, `node-api`, `nextjs-app`, `react-app`, `swift-library`, `python-library`, `python-cli`, `go-library`, `none`, `vite-plus`, `vite-plus-app`.
+Available presets: `minimal`, `library`, `web-app`, `node-api`, `nextjs-app`, `react-app`, `swift-library`, `python-library`, `python-cli`, `go-library`, `rust-library`, `none`, `vite-plus`, `vite-plus-app`.
 
 `minimal` is tsconfig + Biome + Vitest and nothing else. Pass `--yes` whenever a
 human might be at the terminal: without it, `--preset` prints its file list and
@@ -159,7 +159,7 @@ npx @rtorcato/repo-tooling list --json
 
 ```bash
 # 1. Decide the project type (or read from existing pkg deps)
-PRESET=library  # or minimal, web-app, node-api, nextjs-app, react-app, swift-library, python-library, python-cli, go-library
+PRESET=library  # or minimal, web-app, node-api, nextjs-app, react-app, swift-library, python-library, python-cli, go-library, rust-library
 
 # 2. Preview
 npx @rtorcato/repo-tooling setup --preset $PRESET --dry-run

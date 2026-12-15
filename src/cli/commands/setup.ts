@@ -37,7 +37,7 @@ export interface ProjectConfig {
 	 * `none` is a repo with no language stack (shell, Docker, docs): setup writes
 	 * only this file, so the repo can declare `rules` (#1010).
 	 */
-	language?: 'js' | 'swift' | 'perl' | 'python' | 'go' | 'kotlin' | 'none'
+	language?: 'js' | 'swift' | 'perl' | 'python' | 'go' | 'kotlin' | 'rust' | 'none'
 	/** `cli` is Python-only: a package that also installs a command (#1089). */
 	projectType: 'library' | 'web-app' | 'node-api' | 'nextjs-app' | 'react-app' | 'cli'
 	typescript: {
@@ -335,10 +335,12 @@ export async function setupProject(options: SetupOptions) {
 						? `Python ${config.projectType}`
 						: config.language === 'go'
 							? `Go ${config.projectType}`
-							: config.projectType
+							: config.language === 'rust'
+								? `Rust ${config.projectType}`
+								: config.projectType
 			console.log(chalk.cyan(`\n🛠️  Scaffolding ${shape} in ${targetDir}\n`))
 		}
-		// Swift, Python and Go have their own toolchains; pnpm is for the JS path only.
+		// Swift, Python, Go and Rust have their own toolchains; pnpm is for the JS path only.
 		const install = !options.skipInstall && !nativeToolchain(config)
 		// Check before writing a file, so a missing pnpm leaves nothing half-done (#825).
 		if (install && !detectPnpmVersion()) {
@@ -435,11 +437,11 @@ export async function setupProject(options: SetupOptions) {
  * auditable before it's scaffoldable (Swift was, between #286 and #288). Both
  * the picker label and the gate below read from here, so the two can't drift.
  */
-const SCAFFOLDABLE: ReadonlyArray<LanguageModule['id']> = ['js', 'swift', 'python', 'go']
+const SCAFFOLDABLE: ReadonlyArray<LanguageModule['id']> = ['js', 'swift', 'python', 'go', 'rust']
 
 /** A language with its own toolchain: no pnpm install, no JS formatter, no npm publish. */
 function nativeToolchain(config: ProjectConfig): boolean {
-	return config.language === 'swift' || config.language === 'python' || config.language === 'go'
+	return ['swift', 'python', 'go', 'rust'].includes(config.language ?? 'js')
 }
 
 /**
@@ -544,6 +546,20 @@ async function promptForConfig(
 			},
 		])
 		return buildPresetConfig('go-library', projectName)
+	}
+
+	// Rust has one shape too (`rust-library`).
+	if (language.id === 'rust') {
+		const { projectName } = await inquirer.prompt([
+			{
+				type: 'input',
+				name: 'projectName',
+				message: '📦 What is your crate name?',
+				default: path.basename(targetDir),
+				validate: (input: string) => input.trim().length > 0 || 'Crate name is required',
+			},
+		])
+		return buildPresetConfig('rust-library', projectName)
 	}
 
 	// Python: the name and one real choice — a plain library or one that also
@@ -949,6 +965,13 @@ async function showNextSteps(config: ProjectConfig, targetDir: string) {
 			'🔍 Lint with: golangci-lint run (format with: gofmt -w .)',
 			'📦 Install golangci-lint v2 with: brew install golangci-lint',
 			'🏷️  Set the real module path if it is a placeholder: go mod edit -module github.com/OWNER/REPO',
+			'🪝 Enable the git hooks once per clone: git config core.hooksPath .githooks'
+		)
+	} else if (config.language === 'rust') {
+		steps.push(
+			'🧪 Run tests with: cargo test (the first build writes Cargo.lock; commit it)',
+			'🔍 Lint with: cargo clippy --all-targets -- -D warnings (format with: cargo fmt)',
+			'📦 Install cargo-deny with: cargo install --locked cargo-deny',
 			'🪝 Enable the git hooks once per clone: git config core.hooksPath .githooks'
 		)
 	} else {

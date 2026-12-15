@@ -16,7 +16,13 @@
  */
 import path from 'node:path'
 import fs from 'fs-extra'
-import { type FileCheck, type GitHooksProfile, checkFile } from '../../base/checks.js'
+import {
+	type FileCheck,
+	type GitHooksProfile,
+	checkActionPins,
+	checkFile,
+	readCiText,
+} from '../../base/checks.js'
 import type { CheckResult } from '../../base/types.js'
 import { declaredGoFloor } from './ci.js'
 import { GO_HOOKS_DIR } from './git-hooks.js'
@@ -147,23 +153,6 @@ export async function checkGoTests(dir: string): Promise<CheckResult> {
 	}
 }
 
-/** CI files that could be running the pipeline, workflows first. */
-async function ciFiles(dir: string): Promise<string[]> {
-	const candidates: string[] = ['.gitlab-ci.yml', '.gitlab-ci.yaml']
-	const workflowsDir = path.join(dir, '.github', 'workflows')
-	if (await fs.pathExists(workflowsDir)) {
-		const files = (await fs.readdir(workflowsDir)).filter(
-			(f) => f.endsWith('.yml') || f.endsWith('.yaml')
-		)
-		candidates.unshift(...files.map((f) => path.join('.github', 'workflows', f)))
-	}
-	const present: string[] = []
-	for (const candidate of candidates) {
-		if (await fs.pathExists(path.join(dir, candidate))) present.push(candidate)
-	}
-	return present
-}
-
 /**
  * The three gates the standard asks CI to run. `golangci-lint` matches the
  * action as well as a `run:` line, and `go test` must carry `-race` on the same
@@ -179,15 +168,10 @@ export async function checkGoCI(dir: string): Promise<CheckResult> {
 	const check = 'Go CI'
 	const hint =
 		'Run `npx @rtorcato/repo-tooling fix go-ci --diff` to see the generated workflow, then `fix go-ci` to write it'
-	const files = await ciFiles(dir)
-	if (files.length === 0) {
+	const contents = await readCiText(dir)
+	if (contents === null) {
 		return { check, status: 'missing', detail: 'no CI workflow', hint }
 	}
-
-	// Pooled across files: a repo may lint in one workflow and test in another.
-	const contents = (
-		await Promise.all(files.map((f) => fs.readFile(path.join(dir, f), 'utf-8')))
-	).join('\n')
 	const missing = GO_CI_GATES.filter((gate) => !gate.pattern.test(contents)).map((g) => g.label)
 	if (missing.length > 0) {
 		return { check, status: 'drift', detail: `CI never runs ${missing.join(', ')}`, hint }
@@ -196,55 +180,6 @@ export async function checkGoCI(dir: string): Promise<CheckResult> {
 		check,
 		status: 'ok',
 		detail: `CI runs ${GO_CI_GATES.map((g) => g.label).join(', ')}`,
-	}
-}
-
-const FULL_SHA = /^[0-9a-f]{40}$/
-const USES = /^\s*-?\s*uses:\s*['"]?([^'"\s#]+)/
-
-/**
- * Every third-party action pinned to a commit SHA (#985's rule, for repos the
- * generator didn't write). A tag can be moved to point at other code; a SHA
- * can't. Local actions (`./…`) and `docker://` images are out of scope.
- */
-export async function checkGoActionPins(dir: string): Promise<CheckResult> {
-	const check = 'Action pins'
-	const workflowsDir = path.join(dir, '.github', 'workflows')
-	if (!(await fs.pathExists(workflowsDir))) {
-		return { check, status: 'ok', detail: 'not applicable — no .github/workflows/' }
-	}
-
-	const files = (await fs.readdir(workflowsDir))
-		.filter((f) => f.endsWith('.yml') || f.endsWith('.yaml'))
-		.sort()
-	let pinned = 0
-	const unpinned: string[] = []
-	for (const file of files) {
-		const lines = (await fs.readFile(path.join(workflowsDir, file), 'utf-8')).split('\n')
-		for (const [i, line] of lines.entries()) {
-			const ref = USES.exec(line)?.[1]
-			if (!ref || ref.startsWith('./') || ref.startsWith('docker://')) continue
-			const at = ref.lastIndexOf('@')
-			if (at > 0 && FULL_SHA.test(ref.slice(at + 1))) pinned++
-			else unpinned.push(`${file}:${i + 1} (${ref})`)
-		}
-	}
-
-	if (unpinned.length > 0) {
-		return {
-			check,
-			status: 'drift',
-			detail: `actions not pinned to a commit SHA: ${unpinned.join(', ')}`,
-			hint: "Pin each to its tag's commit SHA with a `# vX.Y.Z` comment (Dependabot keeps those current). `fix go-ci` rewrites ci.yml pinned; other workflows need a hand re-pin",
-		}
-	}
-	return {
-		check,
-		status: 'ok',
-		detail:
-			pinned === 0
-				? 'no third-party actions'
-				: `${pinned} action reference${pinned === 1 ? '' : 's'} pinned to a commit SHA`,
 	}
 }
 
@@ -268,6 +203,6 @@ export async function runGoChecks(dir: string): Promise<CheckResult[]> {
 		await checkGoGitignore(dir),
 		await checkGoTests(dir),
 		await checkGoCI(dir),
-		await checkGoActionPins(dir),
+		await checkActionPins(dir, 'go-ci'),
 	]
 }

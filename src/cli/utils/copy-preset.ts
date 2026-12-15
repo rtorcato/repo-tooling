@@ -20,6 +20,8 @@ export type PresetName =
 	| 'perlcritic'
 	| 'perltidy'
 	| 'golangci'
+	| 'rust-toolchain'
+	| 'cargo-deny'
 	| 'claude-skill'
 	| 'claude-sync-agents'
 	| 'mcp-example'
@@ -114,6 +116,16 @@ export const PRESETS: Record<PresetName, PresetDefinition> = {
 		source: 'tooling/go/golangci.yml',
 		target: '.golangci.yml',
 		desc: 'golangci-lint v2 configuration (standard linters plus gofmt)',
+	},
+	'rust-toolchain': {
+		source: 'tooling/rust/rust-toolchain.toml',
+		target: 'rust-toolchain.toml',
+		desc: 'rustup toolchain pin (a channel with clippy and rustfmt)',
+	},
+	'cargo-deny': {
+		source: 'tooling/rust/deny.toml',
+		target: 'deny.toml',
+		desc: 'cargo-deny configuration (advisories, licences, bans, sources)',
 	},
 	'claude-skill': {
 		source: 'tooling/claude/repo-tooling.md',

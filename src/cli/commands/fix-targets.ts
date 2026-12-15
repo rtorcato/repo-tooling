@@ -143,12 +143,27 @@ const KOTLIN_FIX_TARGETS: Record<string, string> = {
 	// hints say what to do.
 }
 
+/** The same shadowing for the Rust module (#1095). */
+const RUST_FIX_TARGETS: Record<string, string> = {
+	'Git hooks': 'rust-git-hooks',
+	'Pre-push hook': 'rust-git-hooks',
+	'GitHub Actions': 'rust-ci',
+	'GitLab CI': 'rust-gitlab-ci',
+	'Rust CI': 'rust-ci',
+	'rust-toolchain': 'rust-toolchain',
+	'cargo-deny': 'cargo-deny',
+	'Rust .gitignore': 'rust-gitignore',
+	lockfile: 'rust-lockfile',
+	// `Action pins` is deliberately absent, as for Go.
+}
+
 const FIX_TARGETS_BY_LANGUAGE: Record<string, Record<string, string>> = {
 	swift: SWIFT_FIX_TARGETS,
 	python: PYTHON_FIX_TARGETS,
 	perl: PERL_FIX_TARGETS,
 	go: GO_FIX_TARGETS,
 	kotlin: KOTLIN_FIX_TARGETS,
+	rust: RUST_FIX_TARGETS,
 }
 
 export function getFixTargetForCheck(checkName: string, language?: string): string | null {
@@ -267,6 +282,7 @@ export function lockfilePatchForTarget(
 		case 'python-git-hooks':
 		case 'perl-git-hooks':
 		case 'go-git-hooks':
+		case 'rust-git-hooks':
 			return c.gitHooks ? null : { gitHooks: true }
 		case 'semantic-release':
 		case 'swift-release':
