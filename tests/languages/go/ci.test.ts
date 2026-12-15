@@ -67,6 +67,17 @@ describe('renderGoWorkflow', () => {
 		expect(workflow).toContain(`- '${LATEST_GO}.x'`)
 	})
 
+	// #1102: a floor past LATEST_GO has to lint on that release, with a matching build.
+	it('lints on the latest Go, or on a newer go.mod floor built from source', () => {
+		const lintJob = (text: string) => text.slice(0, text.indexOf('go mod tidy'))
+		expect(lintJob(workflow)).toContain(`go-version: '${LATEST_GO}.x'`)
+		expect(workflow).not.toContain('install-mode')
+
+		const newer = lintJob(renderGoWorkflow(parseGoMod('module x\n\ngo 1.99.0\n')))
+		expect(newer).toContain("go-version: '1.99.x'")
+		expect(newer).toContain('install-mode: goinstall')
+	})
+
 	// #985: every generated `uses:` is a commit SHA, never a movable tag.
 	it('pins every action to a commit SHA', () => {
 		const uses = [...workflow.matchAll(/uses:\s*(\S+)/g)].map((m) => m[1] ?? '')
