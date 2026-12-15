@@ -1,3 +1,8 @@
+---
+name: repo-tooling
+description: Use when auditing or fixing Python tooling with @rtorcato/repo-tooling. Triggers on "audit my tooling", "fix tooling drift", "run doctor", "run fix", or "/repo-tooling".
+---
+
 # repo-tooling (Python)
 
 This is a Python repo. `@rtorcato/repo-tooling` audits and repairs its tooling: uv for the

@@ -20,7 +20,7 @@ npx @rtorcato/repo-tooling setup --preset python-cli     -d ./my-tool --yes
 - `src/<package>/` with `py.typed`, and a `tests/` file that passes
 - `ruff.toml`, `mypy.ini`, `pytest.ini`, a Python `.gitignore` and an `.editorconfig` section
 - `.github/workflows/ci.yml` running Ruff, mypy and pytest through `uv run`, Dependabot on the `uv` ecosystem, CodeQL, and `.githooks/`
-- the usual README and AI agent files, and `.repo-tooling.json`. `AGENTS.md` and the Cursor and Copilot rules get a Python block (uv, Ruff, mypy, pytest) instead of the TS/JS one; `fix agents-md` or `fix ai` replaces a JS block written earlier. The Claude skill is the same in every repo
+- the usual README and AI agent files, and `.repo-tooling.json`. `AGENTS.md`, the Cursor and Copilot rules and the Claude skill describe uv, Ruff, mypy and pytest instead of TS/JS; `fix ai` replaces JS ones written earlier
 
 When uv is on `PATH`, setup also runs `uv lock` to write `uv.lock`. It is skipped with `--skip-install`, or when uv is missing or offline; setup then tells you to run `uv sync` and commit the lockfile, because CI installs with `uv sync --locked`. There is no release workflow: publishing to PyPI is out of scope.
 

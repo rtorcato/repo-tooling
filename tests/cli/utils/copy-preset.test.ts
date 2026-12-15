@@ -41,6 +41,13 @@ describe('shipped preset paths', () => {
 		}
 	})
 
+	it('publishes the skill for every language', () => {
+		for (const language of ['swift', 'perl', 'python', 'go', 'kotlin', 'rust', 'generic']) {
+			const source = `tooling/claude/repo-tooling-${language}.md`
+			expect(published.has(source), `${source}: not published`).toBe(true)
+		}
+	})
+
 	it('publishes every file the exports map points at', () => {
 		// Object-valued entries resolve into dist, which --ignore-scripts skipped.
 		for (const [subpath, target] of Object.entries(pkg.exports)) {

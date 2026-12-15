@@ -1,20 +1,16 @@
 import { glob } from 'node:fs/promises'
 import path from 'node:path'
 import fs from '../../base/safe-fs.js'
-import { copyPreset, getPackageRoot } from '../utils/copy-preset.js'
-import { detectLanguage } from '../utils/detect-language.js'
+import { claudeSkillSource, copyPreset, getPackageRoot } from '../utils/copy-preset.js'
 import { LEGACY_TOOL_NAME } from '../utils/lockfile.js'
 import { parseWorkspacePackages } from './misc.js'
 import { installSkillsInstallDocs } from './skills-install.js'
 
 /**
  * All agent rule files are generated from one source of truth — the shipped
- * Claude skill — so the guidance never drifts between agents. Only the
- * location and the frontmatter differ per agent. A Python repo takes its body
- * from the Python rules instead, since the skill's is TS/JS only (#1092).
+ * Claude skill for the repo's language (`claudeSkillSource`) — so the guidance
+ * never drifts between agents. Only the location and the frontmatter differ.
  */
-const SOURCE = 'tooling/claude/repo-tooling.md'
-const PYTHON_SOURCE = 'tooling/claude/repo-tooling-python.md'
 // The markers keep the pre-rename text on purpose: changing them would orphan
 // every block already written and append a second one on the next fix.
 export const BLOCK_START = '<!-- js-tooling:start -->'
@@ -161,9 +157,9 @@ interface Skill {
 	body: string
 }
 
-/** Read the shipped skill and split its frontmatter from the markdown body. */
-async function readSkill(): Promise<Skill> {
-	const raw = await fs.readFile(path.join(getPackageRoot(), SOURCE), 'utf8')
+/** Read a shipped skill and split its frontmatter from the markdown body. */
+async function readSkill(source: string): Promise<Skill> {
+	const raw = await fs.readFile(path.join(getPackageRoot(), source), 'utf8')
 	const match = raw.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/)
 	if (!match) return { description: '', body: raw.trim() }
 	const description = ((match[1] ?? '').match(/^description:\s*(.+)$/m)?.[1] ?? '').trim()
@@ -220,11 +216,15 @@ export async function installClaudeMd(targetDir: string): Promise<string> {
  */
 export async function installAiSetup(targetDir: string): Promise<string[]> {
 	const written: string[] = []
-	written.push(await installAgentRules(targetDir, 'agents-md'))
+	// Resolved and copied up front: once the other files exist, an empty dir no
+	// longer reads as fresh, and would get the generic rules.
+	const source = await claudeSkillSource(targetDir)
+	const skill = (await copyPreset('claude-skill', targetDir)).target
+	written.push(await installAgentRules(targetDir, 'agents-md', source))
 	written.push(await installClaudeMd(targetDir))
-	written.push(await installAgentRules(targetDir, 'cursor'))
-	written.push(await installAgentRules(targetDir, 'copilot'))
-	written.push((await copyPreset('claude-skill', targetDir)).target)
+	written.push(await installAgentRules(targetDir, 'cursor', source))
+	written.push(await installAgentRules(targetDir, 'copilot', source))
+	written.push(skill)
 	written.push((await copyPreset('mcp-example', targetDir)).target)
 	// Only for repos that have node_modules to symlink — see installClaudeSettings.
 	const claudeSettings = await installClaudeSettings(targetDir)
@@ -236,21 +236,13 @@ export async function installAiSetup(targetDir: string): Promise<string[]> {
 	return written
 }
 
-/** The skill's description and the rules body that fits the repo's language. */
-async function readRules(targetDir: string): Promise<Skill> {
-	const skill = await readSkill()
-	if ((await detectLanguage(targetDir)) !== 'python') return skill
-	const body = await fs.readFile(path.join(getPackageRoot(), PYTHON_SOURCE), 'utf8')
-	return {
-		description:
-			'Use when auditing or fixing this Python repo tooling with @rtorcato/repo-tooling.',
-		body: body.trim(),
-	}
-}
-
 /** Install the repo-tooling rules for one agent. Returns the written path (relative). */
-export async function installAgentRules(targetDir: string, agent: AgentTarget): Promise<string> {
-	const { description, body } = await readRules(targetDir)
+export async function installAgentRules(
+	targetDir: string,
+	agent: AgentTarget,
+	source?: string
+): Promise<string> {
+	const { description, body } = await readSkill(source ?? (await claudeSkillSource(targetDir)))
 	switch (agent) {
 		case 'cursor': {
 			const rel = path.join('.cursor', 'rules', 'repo-tooling.mdc')
