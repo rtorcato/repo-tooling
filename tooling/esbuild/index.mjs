@@ -12,7 +12,15 @@ import * as esbuild from 'esbuild'
 // 		// ...exampleEntryPoints,
 // 	]
 
-export async function buildCode(entryPoints = []) {
+/**
+ * Builds the entry points into `dist/`. Left alone, esbuild picks the output
+ * base from the entries themselves, so a lone `src/foo/index.ts` would build to
+ * `dist/index.js`. `outbase` is pinned to `src` when every entry is inside it,
+ * which keeps `dist/foo/index.js` however many entries there are.
+ * @param {string[]} [entryPoints] - Entry point files
+ * @param {Partial<import('esbuild').BuildOptions>} [options] - esbuild options; each replaces the default of the same name
+ */
+export async function buildCode(entryPoints = [], options = {}) {
 	const isProduction = process.env['NODE_ENV'] === 'production'
 	console.log(`Building...${isProduction ? '(production)' : '(development)'}`)
 	console.log('All entry points:', entryPoints)
@@ -21,7 +29,7 @@ export async function buildCode(entryPoints = []) {
 			entryPoints: entryPoints, // Array of entry points to build
 			outdir: 'dist', // Output directory
 			platform: 'node', // Use 'browser' for browser builds
-			// outbase: 'src', // Base directory for output files
+			outbase: defaultOutbase(entryPoints, options.absWorkingDir), // Base directory for output files
 			sourcemap: !isProduction, // Generate sourcemaps in development mode
 			minify: isProduction, // Minify in production mode
 			logLevel: 'info', // Set log level to 'info'
@@ -41,11 +49,21 @@ export async function buildCode(entryPoints = []) {
 			//   },
 			// ],
 			plugins: await externalsPlugins(),
+			...options,
 		}
 		await esbuild.build(buildPrefs)
 	} else {
 		console.log('No entry points provided. Skipping build.')
 	}
+}
+/**
+ * `'src'` when every entry point is a path inside `src/`, otherwise `undefined`
+ * so esbuild keeps deriving the base from the entries.
+ */
+function defaultOutbase(entryPoints, cwd = process.cwd()) {
+	const src = path.resolve(cwd, 'src') + path.sep
+	const inSrc = (entry) => typeof entry === 'string' && path.resolve(cwd, entry).startsWith(src)
+	return entryPoints.every(inSrc) ? 'src' : undefined
 }
 /**
  * `esbuild-node-externals` is an optional peer, so it is imported only when the
