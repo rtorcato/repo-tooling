@@ -95,6 +95,38 @@ describe.skipIf(!fs.existsSync(CLI))('CLI smoke tests (requires pnpm build)', ()
 		expect(fs.existsSync(join(dir, 'tsconfig.json'))).toBe(true)
 	})
 
+	// #1153: copy replaced the whole file, so a project's own config was lost.
+	it('copy refuses to replace a customised file, and --force overwrites it', () => {
+		const dir = newTmpDir()
+		const custom = '{ "custom": true }\n'
+		fs.writeFileSync(join(dir, 'biome.json'), custom)
+		const refused = cli(['copy', 'biome'], dir)
+		expect(refused.status).toBe(1)
+		expect(refused.stderr).toContain('biome.json already exists')
+		expect(refused.stdout).toContain('--force')
+		expect(fs.readFileSync(join(dir, 'biome.json'), 'utf8')).toBe(custom)
+
+		const forced = cli(['copy', 'biome', '--force'], dir)
+		expect(forced.status).toBe(0)
+		expect(fs.readFileSync(join(dir, 'biome.json'), 'utf8')).not.toBe(custom)
+	})
+
+	it('copy is a no-op success when the file already matches the preset', () => {
+		const dir = newTmpDir()
+		expect(cli(['copy', 'biome'], dir).status).toBe(0)
+		expect(cli(['copy', 'biome'], dir).status).toBe(0)
+	})
+
+	it('copy cargo-deny keeps an existing deny.toml', () => {
+		const dir = newTmpDir()
+		const custom = '[licenses]\nallow = ["MIT"]\n'
+		fs.writeFileSync(join(dir, 'deny.toml'), custom)
+		const { status, stderr } = cli(['copy', 'cargo-deny'], dir)
+		expect(status).toBe(1)
+		expect(stderr).toContain('deny.toml already exists')
+		expect(fs.readFileSync(join(dir, 'deny.toml'), 'utf8')).toBe(custom)
+	})
+
 	it('copy unknown config exits non-zero', () => {
 		const dir = newTmpDir()
 		const { status, stderr } = cli(['copy', 'nonexistent'], dir)

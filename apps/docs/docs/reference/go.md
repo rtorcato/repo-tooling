@@ -64,7 +64,7 @@ Dependabot and CodeQL come from the base checks: the canonical Dependabot config
 - **lint**: golangci-lint v2, pinned to a release, on the latest Go. When `go.mod` declares a later release than that, lint runs on it and builds golangci-lint from source (`install-mode: goinstall`), because the prebuilt binary refuses a newer module.
 - **test**: on the `go.mod` floor and the latest Go, `go mod tidy` must leave `go.mod`/`go.sum` unchanged, then `gofmt -l`, `go vet ./...`, `go build -trimpath ./...` and `go test -race -count=1 ./...`.
 
-The latest Go release is a constant in repo-tooling, bumped when Go ships a minor. `fix go-gitlab-ci` writes the GitLab equivalent: lint in the `golangci/golangci-lint` image, tests in `golang`.
+The latest Go release is a constant in repo-tooling, bumped when Go ships a minor. `fix go-gitlab-ci` writes the GitLab equivalent: lint in the `golangci/golangci-lint` image, tests in `golang`. When `go.mod` declares a release past that constant, the lint job stays on the `golang` image and installs golangci-lint with `go install`, for the same reason.
 
 ## Configs
 

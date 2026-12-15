@@ -56,6 +56,12 @@ npx @rtorcato/repo-tooling copy biome     # → biome.json
 npx @rtorcato/repo-tooling copy tsconfig  # → tsconfig.json
 ```
 
+`copy` will not replace an existing file whose content differs from the preset: it names the file, writes nothing and exits 1. Pass `--force` to overwrite it. A file that already matches is left as is. `fix` still re-copies a drifted file, and `setup --preset rust-library` keeps an existing `deny.toml`.
+
+```bash
+npx @rtorcato/repo-tooling copy biome --force   # replace a customised biome.json
+```
+
 Available presets: `biome`, `tsconfig`, `bun`, `nx`, `changesets`, `release-please`, `oxlint`, `claude-skill`, `claude-sync-agents`, `mcp-example`.
 
 `claude-sync-agents` copies `scripts/sync-agents.mjs`, which regenerates `AGENTS.md` from `skills/<package>/SKILL.md` so the two can't drift. It is zero-config — the skill directory comes from the root `package.json` `name` with the npm scope stripped (`@rtorcato/js-common` → `skills/js-common/`). Wire `node scripts/sync-agents.mjs --check` into CI to fail on a stale `AGENTS.md`.
