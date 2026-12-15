@@ -13,6 +13,7 @@ import { type DetectedLanguage, detectNestedLanguages } from '../cli/utils/detec
 import { behindShaPins, dependabotAutomergeWorkflowFor } from '../cli/generators/security.js'
 import type { McpRecommendation } from '../cli/utils/lockfile.js'
 import { CHANGESET_JOB, CI_GATE_JOB } from './ci.js'
+import { findCodeQLWorkflow, missingCodeQLLanguages } from './codeql.js'
 import {
 	isTwoJobChangesetsRelease,
 	migrateReleaseJob,
@@ -489,30 +490,33 @@ export async function checkCodeQL(dir: string, languages: readonly string[]): Pr
 			hint: 'Run `npx @rtorcato/repo-tooling fix codeql` to scaffold CodeQL security scanning',
 		}
 	}
-	for (const candidate of ['codeql.yml', 'codeql.yaml']) {
-		if (await fs.pathExists(path.join(workflowsDir, candidate))) {
-			return {
-				check: 'CodeQL',
-				status: 'ok',
-				detail: `.github/workflows/${candidate} found`,
-			}
-		}
-	}
+	// A workflow that names its languages must cover every one the repo has: a
+	// `package.json` beside a `go.mod` is two languages, and a matrix of one
+	// still reports green while the other goes unscanned (#1142).
+	let found: Awaited<ReturnType<typeof findCodeQLWorkflow>> = null
 	try {
-		const files = await fs.readdir(workflowsDir)
-		for (const f of files) {
-			if (!(f.endsWith('.yml') || f.endsWith('.yaml'))) continue
-			const content = await fs.readFile(path.join(workflowsDir, f), 'utf-8')
-			if (/github\/codeql-action/.test(content)) {
-				return {
-					check: 'CodeQL',
-					status: 'ok',
-					detail: `codeql-action referenced in ${f}`,
-				}
-			}
-		}
+		found = await findCodeQLWorkflow(dir)
 	} catch {
 		// fall through to optional-missing
+	}
+	if (found) {
+		const file = path.basename(found.file)
+		const missing = missingCodeQLLanguages(found.content, languages)
+		if (missing.length > 0) {
+			return {
+				check: 'CodeQL',
+				status: 'drift',
+				detail: `${file} does not scan ${missing.join(', ')}`,
+				hint: 'Run `npx @rtorcato/repo-tooling fix codeql` to add the missing language(s) to the matrix; the languages already there stay',
+			}
+		}
+		return {
+			check: 'CodeQL',
+			status: 'ok',
+			detail: /^codeql\.ya?ml$/.test(file)
+				? `.github/workflows/${file} found`
+				: `codeql-action referenced in ${file}`,
+		}
 	}
 	return {
 		check: 'CodeQL',
