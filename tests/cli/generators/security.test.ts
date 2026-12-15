@@ -571,6 +571,33 @@ describe('package.json beside go.mod (#1102)', () => {
 	})
 })
 
+describe('package.json beside Cargo.toml (#1095)', () => {
+	it.each([
+		['a JS app', { dependencies: { next: '1' } }, ['npm', 'cargo']],
+		[
+			'a crate with JS tooling',
+			{ devDependencies: { husky: '1' } },
+			['cargo', 'rust-toolchain', 'npm'],
+		],
+		[
+			'a crate with a scripts-only package.json',
+			{ scripts: { docs: 'x' } },
+			['cargo', 'rust-toolchain'],
+		],
+	])('covers the manifests of %s', async (_name, pkg, expected) => {
+		const dir = newTmpDir()
+		await fs.writeJson(join(dir, 'package.json'), pkg)
+		await fs.writeFile(join(dir, 'Cargo.toml'), '[workspace]\n')
+		const ecosystem = (await dependabotEcosystemFor(dir)) as string
+		await generateDependabotConfig(dir, ecosystem)
+		const content = await fs.readFile(join(dir, '.github', 'dependabot.yml'), 'utf-8')
+		const written = [...content.matchAll(/package-ecosystem: (\S+)/g)].map((m) => m[1])
+		expect(written).toEqual([...expected, 'github-actions'])
+		const containers = await detectContainerEcosystems(dir)
+		expect(dependabotConfigDeltas(content, ecosystem, containers)).toEqual([])
+	})
+})
+
 describe('Python beside another language (#1089)', () => {
 	it('gives a nested uv project its own uv block and a pip one its own pip block', async () => {
 		const dir = newTmpDir()

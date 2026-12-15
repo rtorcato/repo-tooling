@@ -52,7 +52,7 @@ function dependabotConfig(
 		ecosystem === null
 			? ''
 			: [ecosystem, ...containers.manifests.filter((other) => other !== ecosystem)]
-					.map(manifestBlock)
+					.map((name) => manifestBlock(name, name === ecosystem))
 					.join('')
 
 	return `version: 2
@@ -68,14 +68,15 @@ ${containerBlock('docker', containers.docker)}${containerBlock('docker-compose',
 }
 
 /** The grouped block for one package manifest at the repo root. */
-function manifestBlock(ecosystem: string): string {
+function manifestBlock(ecosystem: string, primary: boolean): string {
 	if (ecosystem === 'gradle') return GRADLE_BLOCK
 	// gomod has no versioning strategies: Go's minimum version selection always
 	// raises the go.mod requirement, which is what `increase` asks for elsewhere.
 	const versioning = ecosystem === 'gomod' ? '' : '\n    versioning-strategy: increase'
 	// The toolchain pinned in rust-toolchain.toml has its own ecosystem (#1095).
+	// Only for a repo audited as Rust: a JS app may have no toolchain file to read.
 	const toolchain =
-		ecosystem === 'cargo'
+		ecosystem === 'cargo' && primary
 			? `  - package-ecosystem: rust-toolchain
     directory: /
     schedule:
@@ -143,7 +144,8 @@ export interface ContainerEcosystems {
 	pip: string[]
 	/**
 	 * Ecosystems of a second manifest at `/`: the audit picks one language for a
-	 * `package.json` + `go.mod` repo, Dependabot has to cover both (#1102).
+	 * `package.json` + `go.mod` or `Cargo.toml` repo, Dependabot has to cover both
+	 * (#1102).
 	 */
 	manifests: string[]
 }
@@ -156,10 +158,21 @@ const NO_CONTAINERS: ContainerEcosystems = {
 	manifests: [],
 }
 
-/** The ecosystem of the other manifest beside `ecosystem`'s, for a JS + Go root. */
+const BACKEND_MANIFESTS = [
+	['gomod', 'go.mod'],
+	['cargo', 'Cargo.toml'],
+] as const
+
+/** The ecosystems of the other manifests beside `ecosystem`'s, for a JS + Go or Rust root. */
 async function besideManifests(dir: string, ecosystem: string | null): Promise<string[]> {
-	if (ecosystem === 'npm') return (await fs.pathExists(path.join(dir, 'go.mod'))) ? ['gomod'] : []
-	if (ecosystem !== 'gomod') return []
+	if (ecosystem === 'npm') {
+		const found: string[] = []
+		for (const [name, file] of BACKEND_MANIFESTS) {
+			if (await fs.pathExists(path.join(dir, file))) found.push(name)
+		}
+		return found
+	}
+	if (ecosystem !== 'gomod' && ecosystem !== 'cargo') return []
 	// A `package.json` with only scripts has nothing to update.
 	const pkg = await fs.readJson(path.join(dir, 'package.json')).catch(() => null)
 	return Object.keys({ ...pkg?.dependencies, ...pkg?.devDependencies }).length > 0 ? ['npm'] : []
@@ -307,6 +320,8 @@ export function dependabotConfigDeltas(
 		['pip', containers.pip],
 		['npm', containers.manifests.filter((name) => name === 'npm')],
 		['gomod', containers.manifests.filter((name) => name === 'gomod')],
+		// A repo audited as Rust already requires `cargo` above.
+		['cargo', containers.manifests.filter((name) => name === 'cargo')],
 	] as const) {
 		if (dirs.length > 0 && !hasEcosystem(content, name))
 			deltas.push(`missing \`${name}\` ecosystem`)
