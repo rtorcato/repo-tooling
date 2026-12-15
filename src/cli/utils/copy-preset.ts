@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import path from 'node:path'
 import fs from '../../base/safe-fs.js'
+import { detectAuditLanguage } from './detect-language.js'
 import { recordAssetHash } from './lockfile.js'
 
 export type PresetName =
@@ -32,6 +33,18 @@ export interface PresetDefinition {
 	desc: string
 	/** Pre-rename paths removed after a successful copy, so consumers migrate cleanly. */
 	legacyTargets?: string[]
+	/** Picks the source per repo, for an asset that differs by language. */
+	sourceFor?: (dir: string) => Promise<string>
+}
+
+/**
+ * The repo-tooling skill for the repo's language (#1099). `source` on the
+ * preset is the TS/JS one; every other language ships its own.
+ */
+export async function claudeSkillSource(dir: string): Promise<string> {
+	const language = await detectAuditLanguage(dir)
+	if (language === 'js') return 'tooling/claude/repo-tooling.md'
+	return `tooling/claude/repo-tooling-${language === 'unknown' ? 'generic' : language}.md`
 }
 
 export const PRESETS: Record<PresetName, PresetDefinition> = {
@@ -132,6 +145,7 @@ export const PRESETS: Record<PresetName, PresetDefinition> = {
 		// Claude Code loads skills from `<name>/SKILL.md`, not flat files (#823).
 		target: '.claude/skills/repo-tooling/SKILL.md',
 		desc: 'Claude Code skill for driving the repo-tooling CLI',
+		sourceFor: claudeSkillSource,
 		legacyTargets: ['.claude/skills/repo-tooling.md', '.claude/skills/js-tooling.md'],
 	},
 	'claude-sync-agents': {
@@ -169,13 +183,20 @@ export async function hashFile(filepath: string): Promise<string | null> {
 	}
 }
 
+/** The shipped file `name` copies into `dir`, relative to the package root. */
+export async function presetSource(name: PresetName, dir: string): Promise<string> {
+	const preset = PRESETS[name]
+	return (await preset.sourceFor?.(dir)) ?? preset.source
+}
+
 export async function copyPreset(
 	name: PresetName,
 	targetDir: string = process.cwd()
 ): Promise<CopyPresetResult> {
 	const preset = PRESETS[name]
 	const packageRoot = getPackageRoot()
-	const sourcePath = path.join(packageRoot, preset.source)
+	const source = await presetSource(name, targetDir)
+	const sourcePath = path.join(packageRoot, source)
 	const targetPath = path.join(targetDir, preset.target)
 
 	await fs.copy(sourcePath, targetPath)
@@ -192,7 +213,7 @@ export async function copyPreset(
 	if (hash) await recordAssetHash(targetDir, name, hash)
 
 	return {
-		source: preset.source,
+		source,
 		target: preset.target,
 		targetPath,
 		desc: preset.desc,
