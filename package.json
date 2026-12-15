@@ -113,6 +113,7 @@
 		"tooling/perl/perlcriticrc",
 		"tooling/perl/perltidyrc",
 		"tooling/go/*.yml",
+		"tooling/rust/*.toml",
 		"tooling/github-actions/workflows/*.yml",
 		"skills/*/SKILL.md",
 		"README.md",

@@ -32,6 +32,7 @@
 				"python",
 				"go",
 				"kotlin",
+				"rust",
 				"none"
 			]
 		},

@@ -1,7 +1,15 @@
 import path from 'node:path'
 import fs from 'fs-extra'
 
-export type DetectedLanguage = 'js' | 'swift' | 'perl' | 'python' | 'go' | 'kotlin' | 'unknown'
+export type DetectedLanguage =
+	| 'js'
+	| 'swift'
+	| 'perl'
+	| 'python'
+	| 'go'
+	| 'kotlin'
+	| 'rust'
+	| 'unknown'
 
 /**
  * Marker files that identify a repo's language, checked in order — first match
@@ -9,10 +17,11 @@ export type DetectedLanguage = 'js' | 'swift' | 'perl' | 'python' | 'go' | 'kotl
  * (#139, reaffirmed in #317 — the audit is root-only, but says so via
  * `detectNestedLanguages`). A dir with no marker → 'unknown' (base checks only).
  *
- * One exception to the order: `Package.swift`, `go.mod` or a Gradle Kotlin
- * script beats a `package.json` that ships no JS (no `main`/`exports`/`bin`) —
- * a Swift package, Go module or Gradle build whose root `package.json` only
- * drives its docs site or tooling keeps its own language (#633, #1090, #1093).
+ * One exception to the order: `Package.swift`, `go.mod`, `Cargo.toml` or a Gradle
+ * Kotlin script beats a `package.json` that ships no JS (no
+ * `main`/`exports`/`bin`) — a Swift package, Go module, Rust crate or Gradle
+ * build whose root `package.json` only drives its docs site or tooling keeps its
+ * own language (#633, #1090, #1093, #1095).
  * With no `package.json` at all, a Gradle script gets no priority: a Python or
  * Perl repo with one keeps its language.
  */
@@ -25,6 +34,7 @@ const MARKERS: ReadonlyArray<[DetectedLanguage, readonly string[]]> = [
 	['python', ['pyproject.toml', 'setup.py']],
 	['go', ['go.mod']],
 	['kotlin', GRADLE_MARKERS],
+	['rust', ['Cargo.toml']],
 ]
 
 /** True when `package.json` declares a JS entry point — the repo ships JS, not just tooling. */
@@ -50,6 +60,7 @@ export async function detectLanguage(dir: string): Promise<DetectedLanguage> {
 		for (const [language, marker] of [
 			['swift', 'Package.swift'],
 			['go', 'go.mod'],
+			['rust', 'Cargo.toml'],
 		] as const) {
 			if (await fs.pathExists(path.join(dir, marker))) return language
 		}
@@ -71,7 +82,7 @@ export async function detectLanguage(dir: string): Promise<DetectedLanguage> {
  * The language doctor/fix audit a repo as. Like `detectLanguage`, except a fresh
  * dir — nothing but dotfiles (`.git`, the lockfile) — is audited as JS, the
  * default `setup` scaffolds, so its full suite shows what is still to come. A
- * dir with real content and no marker (C++, Rust, a README) stays 'unknown' and
+ * dir with real content and no marker (C++, Ruby, a README) stays 'unknown' and
  * gets the base checks only (#632).
  */
 export async function detectAuditLanguage(dir: string): Promise<DetectedLanguage> {

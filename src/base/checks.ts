@@ -522,6 +522,88 @@ export async function checkCodeQL(dir: string, languages: readonly string[]): Pr
 	}
 }
 
+/** CI files that could be running the pipeline, workflows first. */
+async function ciFiles(dir: string): Promise<string[]> {
+	const candidates: string[] = ['.gitlab-ci.yml', '.gitlab-ci.yaml']
+	const workflowsDir = path.join(dir, '.github', 'workflows')
+	if (await fs.pathExists(workflowsDir)) {
+		const files = (await fs.readdir(workflowsDir)).filter(
+			(f) => f.endsWith('.yml') || f.endsWith('.yaml')
+		)
+		candidates.unshift(...files.map((f) => path.join('.github', 'workflows', f)))
+	}
+	const present: string[] = []
+	for (const candidate of candidates) {
+		if (await fs.pathExists(path.join(dir, candidate))) present.push(candidate)
+	}
+	return present
+}
+
+/**
+ * Every CI file's text pooled, since a repo may lint in one workflow and test in
+ * another, or null when it has none. Comment lines are dropped, so a comment
+ * that names a command doesn't count as running it.
+ */
+export async function readCiText(dir: string): Promise<string | null> {
+	const files = await ciFiles(dir)
+	if (files.length === 0) return null
+	const contents = await Promise.all(files.map((f) => fs.readFile(path.join(dir, f), 'utf-8')))
+	return contents.join('\n').replace(/^\s*#.*$/gm, '')
+}
+
+const PINNED_SHA = /^[0-9a-f]{40}$/
+const STEP_USES = /^\s*-?\s*uses:\s*['"]?([^'"\s#]+)/
+
+/**
+ * Every third-party action pinned to a commit SHA (#985's rule, for repos the
+ * generator didn't write). A tag can be moved to point at other code; a SHA
+ * can't. Local actions (`./…`) and `docker://` images are out of scope.
+ */
+export async function checkActionPins(
+	dir: string,
+	/** The language's `fix` target that writes a pinned ci.yml. */
+	ciFixTarget: string
+): Promise<CheckResult> {
+	const check = 'Action pins'
+	const workflowsDir = path.join(dir, '.github', 'workflows')
+	if (!(await fs.pathExists(workflowsDir))) {
+		return { check, status: 'ok', detail: 'not applicable — no .github/workflows/' }
+	}
+
+	const files = (await fs.readdir(workflowsDir))
+		.filter((f) => f.endsWith('.yml') || f.endsWith('.yaml'))
+		.sort()
+	let pinned = 0
+	const unpinned: string[] = []
+	for (const file of files) {
+		const lines = (await fs.readFile(path.join(workflowsDir, file), 'utf-8')).split('\n')
+		for (const [i, line] of lines.entries()) {
+			const ref = STEP_USES.exec(line)?.[1]
+			if (!ref || ref.startsWith('./') || ref.startsWith('docker://')) continue
+			const at = ref.lastIndexOf('@')
+			if (at > 0 && PINNED_SHA.test(ref.slice(at + 1))) pinned++
+			else unpinned.push(`${file}:${i + 1} (${ref})`)
+		}
+	}
+
+	if (unpinned.length > 0) {
+		return {
+			check,
+			status: 'drift',
+			detail: `actions not pinned to a commit SHA: ${unpinned.join(', ')}`,
+			hint: `Pin each to its tag's commit SHA with a \`# vX.Y.Z\` comment (Dependabot keeps those current). \`fix ${ciFixTarget}\` rewrites ci.yml pinned; other workflows need a hand re-pin`,
+		}
+	}
+	return {
+		check,
+		status: 'ok',
+		detail:
+			pinned === 0
+				? 'no third-party actions'
+				: `${pinned} action reference${pinned === 1 ? '' : 's'} pinned to a commit SHA`,
+	}
+}
+
 export const REUSABLE_PINS_CHECK = 'Reusable workflow pins'
 
 /** A `uses:` value on one line, quoted or bare, up to a comment or the end. */

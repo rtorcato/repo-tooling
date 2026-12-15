@@ -1,10 +1,10 @@
+import { checkActionPins } from '../../../src/base/checks.js'
 import { join } from 'node:path'
 import fs from 'fs-extra'
 import { describe, expect, it } from 'vitest'
 import { runDoctor } from '../../../src/cli/commands/doctor.js'
 import { dependabotConfigDeltas } from '../../../src/cli/generators/security.js'
 import {
-	checkGoActionPins,
 	checkGoCI,
 	checkGoGitignore,
 	checkGoModule,
@@ -104,7 +104,7 @@ describe('checkGoCI', () => {
 	})
 })
 
-describe('checkGoActionPins', () => {
+describe('checkActionPins', () => {
 	it('flags a tag ref and passes a SHA, a local action and a docker image', async () => {
 		const dir = newTmpDir()
 		await fs.outputFile(
@@ -116,14 +116,14 @@ describe('checkGoActionPins', () => {
 				'      - uses: actions/setup-go@v7',
 			].join('\n')
 		)
-		const result = await checkGoActionPins(dir)
+		const result = await checkActionPins(dir, 'go-ci')
 		expect(result.status).toBe('drift')
 		expect(result.detail).toContain('ci.yml:4 (actions/setup-go@v7)')
 		expect(result.detail).not.toContain('checkout')
 	})
 
 	it('is ok with no workflows', async () => {
-		expect((await checkGoActionPins(newTmpDir())).status).toBe('ok')
+		expect((await checkActionPins(newTmpDir(), 'go-ci')).status).toBe('ok')
 	})
 })
 

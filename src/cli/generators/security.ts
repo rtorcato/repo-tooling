@@ -98,10 +98,22 @@ function dependabotConfig(
           - major
 
 `
+	// The toolchain pinned in rust-toolchain.toml has its own ecosystem (#1095).
+	const toolchain =
+		ecosystem === 'cargo'
+			? `  - package-ecosystem: rust-toolchain
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: chore
+      include: scope
+`
+			: ''
 
 	return `version: 2
 updates:
-${manifest}  - package-ecosystem: github-actions
+${manifest}${toolchain}  - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
@@ -225,6 +237,9 @@ export async function dependabotEcosystemFor(dir: string): Promise<string | null
 	return LANGUAGES[language].dependabotEcosystem
 }
 
+const hasEcosystem = (content: string, name: string) =>
+	new RegExp(`package-ecosystem:\\s*["']?${name}["']?\\s*$`, 'm').test(content)
+
 /**
  * How an existing dependabot.yml falls short of `dependabotConfig(ecosystem)`.
  * The canonical groups live on the manifest block, so a repo with no manifest
@@ -247,6 +262,11 @@ export function dependabotConfigDeltas(
 				: ['production-minor', 'dev-minor', 'major-updates']
 						.filter((group) => !new RegExp(`^\\s*${group}:`, 'm').test(content))
 						.map((group) => `missing \`${group}\` group`)
+	// Rust (#1095): the crates, the pinned toolchain and the actions.
+	const required = ecosystem === 'cargo' ? ['cargo', 'rust-toolchain', 'github-actions'] : []
+	for (const name of required) {
+		if (!hasEcosystem(content, name)) deltas.push(`missing \`${name}\` ecosystem`)
+	}
 	// #1009: a repo with a Dockerfile gets no base-image updates without this.
 	for (const [name, dirs] of [
 		['docker', containers.docker],
@@ -254,8 +274,8 @@ export function dependabotConfigDeltas(
 		['uv', containers.uv],
 		['pip', containers.pip],
 	] as const) {
-		const has = new RegExp(`package-ecosystem:\\s*["']?${name}["']?\\s*$`, 'm')
-		if (dirs.length > 0 && !has.test(content)) deltas.push(`missing \`${name}\` ecosystem`)
+		if (dirs.length > 0 && !hasEcosystem(content, name))
+			deltas.push(`missing \`${name}\` ecosystem`)
 	}
 	return deltas
 }

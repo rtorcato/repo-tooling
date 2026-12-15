@@ -1,0 +1,6 @@
+# The toolchain rustup installs for this repo, locally and in CI. Dependabot's
+# `rust-toolchain` ecosystem bumps the channel.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"
