@@ -14,6 +14,10 @@ concurrency:
   # Nothing here publishes any more (#753), so a newer push supersedes CI freely.
   cancel-in-progress: true
 
+# Least privilege (#1123): no job here writes. A job that needs more sets its own.
+permissions:
+  contents: read
+
 jobs:
   # Skip CI if commit message contains [skip ci] or [ci skip]
   check-skip:

@@ -634,6 +634,46 @@ export async function checkDocsCheck(dir: string): Promise<CheckResult> {
 	}
 }
 
+export const CI_PERMISSIONS_CHECK = 'CI token permissions'
+
+/**
+ * The jobs of a generated ci.yml (it has the `check-skip` job) that run with the
+ * repo's default `GITHUB_TOKEN`: no top-level `permissions:` and none of their
+ * own (#1123). Empty for a hand-written workflow.
+ */
+export function jobsOnDefaultToken(yaml: string): [id: string, body: string][] {
+	if (/^permissions:/m.test(yaml)) return []
+	const jobs = workflowJobs(yaml)
+	if (!jobs.has('check-skip')) return []
+	return [...jobs].filter(([, body]) => {
+		// The job's own keys sit at the indent of its first line; a deeper
+		// `permissions:` is a step input, not the job's grant.
+		const indent = /^([ \t]+)[^\s#]/m.exec(body)?.[1] ?? ''
+		return !new RegExp(`^${indent}permissions:`, 'm').test(body)
+	})
+}
+
+/** A generated ci.yml limits its token, which `doctor` otherwise never notices (#1123). */
+export async function checkCiPermissions(dir: string): Promise<CheckResult> {
+	const check = CI_PERMISSIONS_CHECK
+	let ci = ''
+	try {
+		ci = await fs.readFile(path.join(dir, '.github', 'workflows', 'ci.yml'), 'utf-8')
+	} catch {
+		// No ci.yml: nothing to limit.
+	}
+	const jobs = jobsOnDefaultToken(ci).map(([id]) => `\`${id}\``)
+	if (jobs.length === 0) {
+		return { check, status: 'ok', detail: 'no generated ci.yml job inherits the default token' }
+	}
+	return {
+		check,
+		status: 'drift',
+		detail: `ci.yml has no top-level \`permissions:\`, so ${jobs.join(', ')} ${jobs.length === 1 ? 'gets' : 'get'} the repo's default GITHUB_TOKEN`,
+		hint: 'Run `npx @rtorcato/repo-tooling fix ci-permissions` to add `permissions: contents: read` above `jobs:` without touching your jobs. A job that writes needs its own `permissions:`',
+	}
+}
+
 export async function checkAiSetup(dir: string): Promise<CheckResult> {
 	// Consider AI setup present if one of the block-managed files carries the
 	// agent block or the Claude skill is installed — the markers `fix ai` writes.

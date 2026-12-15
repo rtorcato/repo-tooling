@@ -39,7 +39,9 @@ import {
 	applyReleaseEnvironment,
 	RELEASE_ENV_CHECK,
 	RELEASE_GATE_CHECK,
+	releases,
 } from './github-settings.js'
+import { CI_PERMISSIONS_CHECK, jobsOnDefaultToken } from './checks.js'
 import { FixerAbort } from './fixer-abort.js'
 import { closeCompletedMilestones } from './milestones.js'
 import type { CheckResult } from './types.js'
@@ -242,6 +244,35 @@ export const BASE_FIXERS: Fixer[] = [
 			// dead (#862). Paths stay relative to targetDir, like every other output.
 			const written = await generateCodeQLWorkflow(root, codeqlLanguages)
 			return { filesWritten: written.map((f) => path.relative(targetDir, path.join(root, f))) }
+		},
+	},
+	{
+		target: 'ci-permissions',
+		description:
+			'Add a top-level `permissions: contents: read` to a generated ci.yml, leaving its jobs as they are',
+		appliesTo: [CI_PERMISSIONS_CHECK],
+		outputs: ['.github/workflows/ci.yml'],
+		riskLevel: 'safe-merge',
+		canFixDrift: true,
+		async run({ targetDir, root = targetDir }) {
+			const file = path.join(root, '.github', 'workflows', 'ci.yml')
+			const ci = (await fs.pathExists(file)) ? await fs.readFile(file, 'utf-8') : ''
+			const jobs = jobsOnDefaultToken(ci)
+			if (jobs.length === 0) return { filesWritten: [] }
+			// A read-only token would break a job that writes with the inherited one.
+			const writers = jobs.filter(([, body]) => {
+				const code = body.replace(/^\s*#.*$/gm, '')
+				return releases(code) || /\bgit\s+push\b|\bGITHUB_TOKEN\b|\bgithub\.token\b/.test(code)
+			})
+			if (writers.length > 0) {
+				throw new FixerAbort(
+					'ci-permissions-writer',
+					`refusing to make ci.yml read-only — ${writers.map(([id]) => `\`${id}\``).join(', ')} may write with the inherited token`,
+					'give each job that writes its own `permissions:`, then re-run'
+				)
+			}
+			await fs.writeFile(file, ci.replace(/^jobs:/m, 'permissions:\n  contents: read\n\njobs:'))
+			return { filesWritten: [path.relative(targetDir, file)] }
 		},
 	},
 	{

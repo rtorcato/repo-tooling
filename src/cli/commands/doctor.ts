@@ -66,6 +66,7 @@ import {
 	type BadgeAudience,
 	checkAiSetup,
 	checkCodeowners,
+	checkCiPermissions,
 	checkCodeQL,
 	checkCommunityHealth,
 	checkDependabot,
@@ -527,6 +528,7 @@ async function runBaseChecks(
 		results.push(await checkPrePushHook(dir, opts.hooks))
 	}
 	results.push(await checkGitHubActions(root, opts.presetWorkflow, opts.presetRelease ?? null))
+	results.push(await checkCiPermissions(root))
 	results.push(await checkDependabot(dir))
 	results.push(await checkCodeQL(root, opts.codeqlLanguages))
 	// #1038: a reusable-workflow caller pins a SHA, never a branch or tag.

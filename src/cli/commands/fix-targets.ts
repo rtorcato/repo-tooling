@@ -26,6 +26,7 @@ const FIX_TARGETS: Record<string, string> = {
 	'Tree-shake check': 'treeshake-check',
 	'GitHub Actions': 'github-actions',
 	'npm OIDC publish': 'github-actions',
+	'CI token permissions': 'ci-permissions',
 	'npm trusted publisher': 'npm-trusted-publisher',
 	Dependabot: 'dependabot',
 	CodeQL: 'codeql',
