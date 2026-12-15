@@ -1,5 +1,21 @@
 # @rtorcato/repo-tooling
 
+## 6.9.0
+
+### Minor Changes
+
+- 4242a78: Kotlin / Android (Gradle) language module (#1090), detected from `settings.gradle.kts` / `build.gradle.kts`. `doctor` checks the Gradle wrapper and its distribution checksum, the version catalog, ktlint, detekt, `.gitignore` and CI on JDK 21 with `gradle/actions/setup-gradle`; `fix` adds `kotlin-gitignore`, `kotlin-ci` and `kotlin-gitlab-ci`. Dependabot covers `gradle` and CodeQL scans `java-kotlin`. No `setup` preset yet. A repo declaring `"language": "none"` is unchanged.
+
+### Patch Changes
+
+- a614f98: `doctor` now flags a generated `ci.yml` that has no top-level `permissions:` (`CI token permissions`, reported as drift). `fix ci-permissions` adds `permissions: contents: read` in place without regenerating the workflow. A custom job that writes with the inherited token needs its own `permissions:`.
+- 2bfb39d: Go edge cases (#1102, #1136):
+  
+  - A JS app with a Go backend (an app framework in `package.json` beside `go.mod`) is audited as JS again, and `language: "js"` or `"go"` in `.repo-tooling.json` settles the choice.
+  - Dependabot covers both `npm` and `gomod` on a repo with both manifests.
+  - The generated Go lint job runs on the `go.mod` release when it is newer than the latest one repo-tooling knows.
+  - `go-library` no longer names a package `v2`, `main` or a Go keyword.
+
 ## 6.8.0
 
 ### Minor Changes
