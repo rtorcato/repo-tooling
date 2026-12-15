@@ -43,6 +43,8 @@ never prompts.
 
 `go-library` scaffolds a Go module (`go.mod`, golangci-lint v2, CI with `go test -race`, Dependabot `gomod`), also without pnpm. See [Go](../reference/go.md).
 
+`rust-library` scaffolds a Rust crate (`Cargo.toml`, `rust-toolchain.toml`, `deny.toml`, CI with `cargo clippy -D warnings`, `cargo test` and `cargo deny`, Dependabot `cargo`), also without pnpm. See [Rust](../reference/rust.md).
+
 `python-library` and `python-cli` scaffold a uv-managed Python package (`pyproject.toml`, `src/` layout, Ruff, mypy, pytest, CI, Dependabot) — no `package.json`, and no pnpm. When uv is on `PATH` and `--skip-install` is absent they also write `uv.lock`; otherwise the output says so. See [Python](../reference/python.md).
 
 `vite-plus` (a library) and `vite-plus-app` are opt-in and put the repo on Vite+ (`vp check`, `vp test`, `vp pack` / `vp build`) instead of Biome, tsup and a separate Vitest. Set `vitePlus: true` with `linting`/`formatting` `none` to get the same from `--config`; it is rejected alongside Biome, ESLint, Prettier or `oxlint`. See the [Vite+ guide](./vite-plus.md).
