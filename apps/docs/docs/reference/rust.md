@@ -71,3 +71,15 @@ npx @rtorcato/repo-tooling copy cargo-deny
 ```
 
 The shipped `deny.toml` allows the MIT, Apache-2.0 and Unicode-3.0 licences. Add the ones your dependencies use; `cargo deny` names any it rejects.
+
+`cargo deny` also checks your own crate, and a crate from `cargo new` has no `license`, so it fails with `error[unlicensed]`. `fix cargo-deny` prints a hint when `Cargo.toml` has no `license` or `license-file`; it never edits `Cargo.toml`. Either:
+
+- add `license = "<SPDX id>"` (or `license-file`) under `[package]`, or
+- for a crate you don't publish, set `publish = false` and add this to `deny.toml`:
+
+```toml
+[licenses.private]
+ignore = true
+```
+
+`setup --preset rust-library` already writes `license = "MIT"`.

@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import fs from 'fs-extra'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { BASE_FIXERS } from '../../../src/base/fixers.js'
 import { runDoctor } from '../../../src/cli/commands/doctor.js'
 import { getFixTargetForCheck } from '../../../src/cli/commands/fix-targets.js'
@@ -15,7 +15,7 @@ import { FIXERS } from '../../../src/languages/js/fixers.js'
 import { PERL_FIXERS } from '../../../src/languages/perl/fixers.js'
 import { PYTHON_FIXERS } from '../../../src/languages/python/fixers.js'
 import { runRustChecks } from '../../../src/languages/rust/checks.js'
-import { RUST_FIXERS } from '../../../src/languages/rust/fixers.js'
+import { RUST_FIXERS, crateLacksLicense } from '../../../src/languages/rust/fixers.js'
 import { SWIFT_FIXERS } from '../../../src/languages/swift/fixers.js'
 import { useTmpDir } from '../../helpers/tmp-dir.js'
 
@@ -94,5 +94,47 @@ describe('rust fixers', () => {
 		const config = await fs.readFile(join(dir, '.github', 'dependabot.yml'), 'utf-8')
 		expect(config).toContain('package-ecosystem: rust-toolchain')
 		expect(dependabotConfigDeltas(config, 'cargo')).toEqual([])
+	})
+
+	describe('cargo-deny licence hint (#1152)', () => {
+		const withManifest = async (body: string) => {
+			const dir = newTmpDir()
+			await fs.writeFile(join(dir, 'Cargo.toml'), body)
+			return dir
+		}
+
+		it('flags a package with no licence and leaves Cargo.toml alone', async () => {
+			const body = '[package]\nname = "nolic"\nversion = "0.1.0"\n'
+			const dir = await withManifest(body)
+			expect(await crateLacksLicense(dir)).toBe(true)
+			const errors: string[] = []
+			const spy = vi.spyOn(console, 'error').mockImplementation((m) => void errors.push(String(m)))
+			try {
+				await fixer('cargo-deny').run(ctx(dir))
+			} finally {
+				spy.mockRestore()
+			}
+			expect(errors.join('\n')).toContain('error[unlicensed]')
+			expect(errors.join('\n')).toContain('[licenses.private]')
+			expect(await fs.readFile(join(dir, 'Cargo.toml'), 'utf-8')).toBe(body)
+		})
+
+		it.each([
+			['license', '[package]\nname = "x"\nlicense = "MIT"\n'],
+			['license-file', '[package]\nname = "x"\nlicense-file = "LICENSE"\n'],
+			['license.workspace', '[package]\nname = "x"\nlicense.workspace = true\n'],
+			['a virtual workspace', '[workspace]\nmembers = ["a"]\n'],
+		])('stays quiet for %s', async (_name, body) => {
+			expect(await crateLacksLicense(await withManifest(body))).toBe(false)
+		})
+
+		it('ignores a licence key in another table', async () => {
+			const dir = await withManifest('[package]\nname = "x"\n[dependencies]\nlicense = "1"\n')
+			expect(await crateLacksLicense(dir)).toBe(true)
+		})
+
+		it('stays quiet with no Cargo.toml', async () => {
+			expect(await crateLacksLicense(newTmpDir())).toBe(false)
+		})
 	})
 })
