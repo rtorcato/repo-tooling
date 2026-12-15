@@ -10,7 +10,9 @@ on:
   # Releases live in release.yml (#753).
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Group PR runs by PR number: after a merge `github.ref` on a late `labeled` run
+  # is `refs/heads/main`, which would cancel the push run on main (#1109).
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   # Nothing here publishes any more (#753), so a newer push supersedes CI freely.
   cancel-in-progress: true
 
