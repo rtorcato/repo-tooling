@@ -189,6 +189,22 @@ export async function presetSource(name: PresetName, dir: string): Promise<strin
 	return (await preset.sourceFor?.(dir)) ?? preset.source
 }
 
+/**
+ * The target of `name` in `targetDir` when it already exists with content that
+ * differs from what the package ships, else null (#1153). An identical file is
+ * not a conflict: copying it again changes nothing.
+ */
+export async function presetConflict(
+	name: PresetName,
+	targetDir: string = process.cwd()
+): Promise<string | null> {
+	const targetPath = path.join(targetDir, PRESETS[name].target)
+	const existing = await hashFile(targetPath)
+	if (existing === null) return null
+	const shipped = await hashFile(path.join(getPackageRoot(), await presetSource(name, targetDir)))
+	return existing === shipped ? null : PRESETS[name].target
+}
+
 export async function copyPreset(
 	name: PresetName,
 	targetDir: string = process.cwd()
