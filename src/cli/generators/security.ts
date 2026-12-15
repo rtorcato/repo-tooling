@@ -48,15 +48,32 @@ function dependabotConfig(
 	ecosystem: string | null,
 	containers: ContainerEcosystems = NO_CONTAINERS
 ): string {
+	const manifests =
+		ecosystem === null
+			? ''
+			: [ecosystem, ...containers.manifests.filter((other) => other !== ecosystem)]
+					.map(manifestBlock)
+					.join('')
+
+	return `version: 2
+updates:
+${manifests}  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: ci
+      include: scope
+${containerBlock('docker', containers.docker)}${containerBlock('docker-compose', containers.compose)}${containerBlock('uv', containers.uv, 'chore')}${containerBlock('pip', containers.pip, 'chore')}`
+}
+
+/** The grouped block for one package manifest at the repo root. */
+function manifestBlock(ecosystem: string): string {
+	if (ecosystem === 'gradle') return GRADLE_BLOCK
 	// gomod has no versioning strategies: Go's minimum version selection always
 	// raises the go.mod requirement, which is what `increase` asks for elsewhere.
 	const versioning = ecosystem === 'gomod' ? '' : '\n    versioning-strategy: increase'
-	const manifest =
-		ecosystem === null
-			? ''
-			: ecosystem === 'gradle'
-				? GRADLE_BLOCK
-				: `  - package-ecosystem: ${ecosystem}
+	return `  - package-ecosystem: ${ecosystem}
     directory: /
     schedule:
       interval: monthly
@@ -98,17 +115,6 @@ function dependabotConfig(
           - major
 
 `
-
-	return `version: 2
-updates:
-${manifest}  - package-ecosystem: github-actions
-    directory: /
-    schedule:
-      interval: monthly
-    commit-message:
-      prefix: ci
-      include: scope
-${containerBlock('docker', containers.docker)}${containerBlock('docker-compose', containers.compose)}${containerBlock('uv', containers.uv, 'chore')}${containerBlock('pip', containers.pip, 'chore')}`
 }
 
 /** Directories (Dependabot form, `/` = root) holding container files. */
@@ -123,9 +129,29 @@ export interface ContainerEcosystems {
 	 */
 	uv: string[]
 	pip: string[]
+	/**
+	 * Ecosystems of a second manifest at `/`: the audit picks one language for a
+	 * `package.json` + `go.mod` repo, Dependabot has to cover both (#1102).
+	 */
+	manifests: string[]
 }
 
-const NO_CONTAINERS: ContainerEcosystems = { docker: [], compose: [], uv: [], pip: [] }
+const NO_CONTAINERS: ContainerEcosystems = {
+	docker: [],
+	compose: [],
+	uv: [],
+	pip: [],
+	manifests: [],
+}
+
+/** The ecosystem of the other manifest beside `ecosystem`'s, for a JS + Go root. */
+async function besideManifests(dir: string, ecosystem: string | null): Promise<string[]> {
+	if (ecosystem === 'npm') return (await fs.pathExists(path.join(dir, 'go.mod'))) ? ['gomod'] : []
+	if (ecosystem !== 'gomod') return []
+	// A `package.json` with only scripts has nothing to update.
+	const pkg = await fs.readJson(path.join(dir, 'package.json')).catch(() => null)
+	return Object.keys({ ...pkg?.dependencies, ...pkg?.devDependencies }).length > 0 ? ['npm'] : []
+}
 
 /**
  * A `docker` / `docker-compose` block (#1009). Deliberately ungrouped with a
@@ -169,7 +195,13 @@ const COMPOSE = /^(?:docker-)?compose(?:\..+)?\.ya?ml$/
  * Dependabot's `docker` ecosystem needs the directory of each Dockerfile.
  */
 export async function detectContainerEcosystems(dir: string): Promise<ContainerEcosystems> {
-	const found: ContainerEcosystems = { docker: [], compose: [], uv: [], pip: [] }
+	const found: ContainerEcosystems = {
+		docker: [],
+		compose: [],
+		uv: [],
+		pip: [],
+		manifests: await besideManifests(dir, await dependabotEcosystemFor(dir)),
+	}
 	// A Python repo's own manifest is the root ecosystem, already covered; only a
 	// project nested beside another language needs a block of its own.
 	const rootLanguage = await detectLanguage(dir)
@@ -253,6 +285,8 @@ export function dependabotConfigDeltas(
 		['docker-compose', containers.compose],
 		['uv', containers.uv],
 		['pip', containers.pip],
+		['npm', containers.manifests.filter((name) => name === 'npm')],
+		['gomod', containers.manifests.filter((name) => name === 'gomod')],
 	] as const) {
 		const has = new RegExp(`package-ecosystem:\\s*["']?${name}["']?\\s*$`, 'm')
 		if (dirs.length > 0 && !has.test(content)) deltas.push(`missing \`${name}\` ecosystem`)

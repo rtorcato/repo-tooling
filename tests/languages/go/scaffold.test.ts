@@ -47,6 +47,15 @@ describe('goPackageName', () => {
 		['example.com/my-go-lib', 'mygolib'],
 		['example.com/2fa', 'pkg2fa'],
 		['example.com/---', 'lib'],
+		// #1102, #1136: version suffixes and names Go reserves.
+		['github.com/acme/thing/v2', 'thing'],
+		['example.com/thing/v12', 'thing'],
+		['example.com/v2', 'v2'],
+		['example.com/go', 'pkggo'],
+		['example.com/func', 'pkgfunc'],
+		['example.com/go-type', 'pkgtype'],
+		['example.com/map', 'pkgmap'],
+		['example.com/main', 'pkgmain'],
 	])('%s → %s', (modulePath, expected) => {
 		expect(goPackageName(modulePath)).toBe(expected)
 	})

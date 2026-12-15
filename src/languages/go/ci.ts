@@ -113,18 +113,23 @@ const GOFMT_CHECK = `unformatted=$(gofmt -l .)
           fi`
 
 export function goGithubJobs(project: GoModule): CiJob[] {
+	// The newest of the matrix: LATEST_GO, unless go.mod declares a later floor.
+	const lintGo = project.goVersions.at(-1) ?? LATEST_GO
+	// golangci-lint refuses a module newer than the Go that built its binary, so
+	// past LATEST_GO it has to be built with the toolchain set up here.
+	const build = minorOf(lintGo) > minorOf(LATEST_GO) ? '\n          install-mode: goinstall' : ''
 	return [
 		{
 			id: 'lint',
 			// golangci-lint runs `go vet`'s analyzers too (govet is in the standard
 			// set), but the explicit `go vet` in the test job stays: it runs on every
 			// matrix leg, so a vet finding specific to the floor release still shows.
-			steps: `${goSetup(`${LATEST_GO}.x`)}
+			steps: `${goSetup(`${lintGo}.x`)}
 
       - name: 🔍 golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:
-          version: ${GOLANGCI_LINT_VERSION}`,
+          version: ${GOLANGCI_LINT_VERSION}${build}`,
 		},
 		{
 			id: 'test',
