@@ -62,6 +62,23 @@ describe('checkRustCI', () => {
 		expect((await checkRustCI(dir)).status).toBe('ok')
 	})
 
+	it('does not count a step that only installs or names cargo-deny', async () => {
+		const dir = newTmpDir()
+		await workflow(
+			dir,
+			`${runs(GATES.slice(0, 3))}\n      - name: cargo deny\n        run: cargo install --locked cargo-deny\n`
+		)
+		const result = await checkRustCI(dir)
+		expect(result.status).toBe('drift')
+		expect(result.detail).toContain('cargo deny')
+	})
+
+	it('counts cargo deny with options before check', async () => {
+		const dir = newTmpDir()
+		await workflow(dir, runs([...GATES.slice(0, 3), 'cargo deny --all-features check advisories']))
+		expect((await checkRustCI(dir)).status).toBe('ok')
+	})
+
 	it('does not count a command named only in a comment', async () => {
 		const dir = newTmpDir()
 		await workflow(dir, `${runs(GATES.slice(0, 3))}\n      # cargo deny check, one day\n`)
