@@ -10,8 +10,11 @@ import {
 	checkGoModule,
 	checkGoTests,
 	isGolangciV2,
+	pinnedGoVersions,
 	runGoChecks,
 } from '../../../src/languages/go/checks.js'
+import { parseGoMod, renderGoWorkflow } from '../../../src/languages/go/ci.js'
+import { GO_FIXERS } from '../../../src/languages/go/fixers.js'
 import { useTmpDir } from '../../helpers/tmp-dir.js'
 
 const newTmpDir = useTmpDir()
@@ -101,6 +104,64 @@ describe('checkGoCI', () => {
 		await fs.outputFile(join(wf, 'lint.yml'), '- uses: golangci/golangci-lint-action@x\n')
 		await fs.outputFile(join(wf, 'test.yml'), '- run: go vet ./...\n- run: go test -race ./...\n')
 		expect((await checkGoCI(dir)).status).toBe('ok')
+	})
+
+	describe('Go version drift (#1146)', () => {
+		const ciFor = async (dir: string, goMod: string) => {
+			await goRepo(dir, goMod)
+			await fs.outputFile(
+				join(dir, '.github', 'workflows', 'ci.yml'),
+				renderGoWorkflow(parseGoMod('module example.com/x\n\ngo 1.26.0\n'))
+			)
+		}
+
+		it('is ok when go.mod still matches the generated workflow', async () => {
+			const dir = newTmpDir()
+			await ciFor(dir, 'module example.com/x\n\ngo 1.26.0\n')
+			expect((await checkGoCI(dir)).status).toBe('ok')
+		})
+
+		it('drifts when go.mod moves past every Go the workflow pins', async () => {
+			const dir = newTmpDir()
+			await ciFor(dir, 'module example.com/x\n\ngo 1.29.0\n')
+			const result = await checkGoCI(dir)
+			expect(result.status).toBe('drift')
+			expect(result.detail).toContain('1.27')
+			expect(result.detail).toContain('1.29')
+		})
+
+		it('`fix go-ci` regenerates it and the check passes again', async () => {
+			const dir = newTmpDir()
+			await ciFor(dir, 'module example.com/x\n\ngo 1.29.0\n')
+			const fixer = GO_FIXERS.find((f) => f.target === 'go-ci')
+			await fixer?.run({ targetDir: dir } as never)
+			expect((await checkGoCI(dir)).status).toBe('ok')
+		})
+
+		it('leaves go-version-file and a hand-written expression alone', async () => {
+			const dir = newTmpDir()
+			await goRepo(dir, 'module example.com/x\n\ngo 1.29.0\n')
+			await fs.outputFile(
+				join(dir, '.github', 'workflows', 'ci.yml'),
+				'steps:\n  - uses: actions/setup-go@x\n    with:\n      go-version-file: go.mod\n  - run: go vet ./... && golangci-lint run && go test -race ./...\n'
+			)
+			expect((await checkGoCI(dir)).status).toBe('ok')
+			await fs.outputFile(
+				join(dir, '.github', 'workflows', 'ci.yml'),
+				'steps:\n  - uses: actions/setup-go@x\n    with:\n      go-version: ${{ vars.GO }}\n  - run: go vet ./... && golangci-lint run && go test -race ./...\n'
+			)
+			expect((await checkGoCI(dir)).status).toBe('ok')
+		})
+
+		it('reads literal pins from go-version, block and inline matrices', () => {
+			expect(pinnedGoVersions("go-version: '1.27.x'")).toEqual(['1.27'])
+			expect(pinnedGoVersions('matrix:\n  go:\n    - 1.25\n    - "1.26.3"\n  os: [a]\n')).toEqual([
+				'1.25',
+				'1.26',
+			])
+			expect(pinnedGoVersions('matrix:\n  go: [1.25, 1.26]\n')).toEqual(['1.25', '1.26'])
+			expect(pinnedGoVersions('go-version: stable')).toEqual([])
+		})
 	})
 })
 
