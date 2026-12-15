@@ -9,6 +9,7 @@ import {
 	generatePythonProject,
 	pythonDistName,
 	pythonFileList,
+	pythonNameProblem,
 	pythonPackageName,
 	withDevTools,
 } from '../../../src/languages/python/scaffold.js'
@@ -25,6 +26,33 @@ async function scaffold(
 	await generatePythonProject(buildPresetConfig(preset, name), dir)
 	return dir
 }
+
+describe('pythonNameProblem', () => {
+	it.each(['class', 'import', 'async', '@org/lambda'])('rejects the keyword %s', (name) => {
+		expect(pythonNameProblem(name)).toMatch(/keyword/)
+	})
+
+	it.each(['logging', 'test', 'json', 'Types', 'asyncio', 'distutils'])(
+		'rejects the stdlib module %s',
+		(name) => {
+			expect(pythonNameProblem(name)).toMatch(/standard-library/)
+		}
+	)
+
+	it.each(['pytest', 'ruff', 'mypy', 'hatchling', 'Ruff'])(
+		'rejects the scaffold tool %s',
+		(name) => {
+			expect(pythonNameProblem(name)).toMatch(/depend on itself/)
+		}
+	)
+
+	it.each(['my-py-lib', '@org/acme-kit', 'logging-utils', 'pytest-helpers', '2fa-kit', '---'])(
+		'accepts %s',
+		(name) => {
+			expect(pythonNameProblem(name)).toBeNull()
+		}
+	)
+})
 
 describe('pythonPackageName', () => {
 	it('snake-cases a hyphenated repo name', () => {

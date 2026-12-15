@@ -23,6 +23,7 @@ import { LANGUAGES } from '../registry.js'
 import { readPyproject, renderPythonWorkflow } from './ci.js'
 import { PYTHON_HOOKS_DIR, installPythonGitHooks } from './git-hooks.js'
 import { ensurePythonGitignore } from './gitignore.js'
+import { PYTHON_KEYWORDS, PYTHON_STDLIB_MODULES } from './reserved-names.js'
 
 /**
  * The importable package name: `my-py-lib` → `my_py_lib`. Import names are
@@ -53,6 +54,34 @@ const isCli = (config: ProjectConfig): boolean => config.projectType === 'cli'
 
 /** What CI and the hooks run, so what the dev group has to declare. */
 const DEV_REQUIREMENTS = ['mypy>=1.13', 'pytest>=8', 'ruff>=0.8']
+
+/** Distributions the scaffold itself depends on: the build backend and the dev tools. */
+const TOOL_DISTRIBUTIONS = new Set([
+	'hatchling',
+	...DEV_REQUIREMENTS.map((r) => r.replace(/[<>=!~].*$/, '')),
+])
+
+/**
+ * Why `projectName` cannot be scaffolded as a Python package, or null when it
+ * can (#1115). The import name must not be a keyword (`class` is a syntax error)
+ * or a standard-library module (it would shadow `logging`, `test`, …), and
+ * neither name may be a tool the scaffold installs (`pytest` would depend on
+ * itself). Judged on the derived names, so `@org/Class` and `class` both fail.
+ */
+export function pythonNameProblem(projectName: string): string | null {
+	const pkg = pythonPackageName(projectName)
+	const dist = pythonDistName(projectName)
+	if (PYTHON_KEYWORDS.has(pkg)) {
+		return `"${pkg}" is a Python keyword, so \`import ${pkg}\` is a syntax error`
+	}
+	if (PYTHON_STDLIB_MODULES.has(pkg)) {
+		return `"${pkg}" is a standard-library module; the package would shadow it`
+	}
+	if (TOOL_DISTRIBUTIONS.has(dist) || TOOL_DISTRIBUTIONS.has(pkg)) {
+		return `"${dist}" is a tool the scaffold installs; the package would depend on itself`
+	}
+	return null
+}
 
 const devArray = (requirements: string[]): string =>
 	requirements.map((r) => `\n    "${r}",`).join('')
