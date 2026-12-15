@@ -351,13 +351,29 @@ export async function setupProject(options: SetupOptions) {
 
 		const generated = await generateConfigs(config, targetDir, { skipInstall: options.skipInstall })
 		await writeLockfile(targetDir, config)
-		if (config.language === 'python' && generated && !generated.locked) {
-			console.log(
-				chalk.yellow(
-					'\n⚠️  uv.lock was not generated (uv is missing, or setup ran with --skip-install). ' +
-						'Install uv, run `uv sync`, and commit uv.lock — CI installs with `uv sync --locked`.'
+		if (config.language === 'python' && generated && 'devToolsAdded' in generated) {
+			if (generated.devToolsAdded.length > 0) {
+				console.log(
+					chalk.cyan(
+						`\nℹ️  Added ${generated.devToolsAdded.join(', ')} to the dev group in pyproject.toml — CI runs them.`
+					)
 				)
-			)
+			}
+			if (!generated.uv) {
+				console.log(
+					chalk.yellow(
+						'\n⚠️  Kept the pip flow: uv cannot take over this pyproject.toml ' +
+							'(no [project] table, Poetry, or requirements files). CI installs with pip.'
+					)
+				)
+			} else if (!generated.locked) {
+				console.log(
+					chalk.yellow(
+						'\n⚠️  uv.lock is missing or out of date (uv is missing, or setup ran with --skip-install). ' +
+							'Install uv, run `uv sync`, and commit uv.lock — CI installs with `uv sync --locked`.'
+					)
+				)
+			}
 		}
 
 		// Both steps shell out to pnpm. A Swift package has no dependencies to
