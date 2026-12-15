@@ -59,6 +59,13 @@ from what's on disk:
 npx @rtorcato/repo-tooling fix lockfile
 ```
 
+`fix lockfile` works on every language that has a lockfile fixer. On Go, Python, Swift and Rust it
+runs that language's own target (`go-lockfile`, `python-lockfile`, `swift-lockfile`,
+`rust-lockfile`), so you can use the same command everywhere. Kotlin and Perl have none, because
+there is no preset to record, and a lockfile there would hold made-up JS tool choices. On those two,
+`fix lockfile` says so and exits 1. If you want a lockfile anyway (for `rules`, say), write
+`.repo-tooling.json` by hand, using the full-lockfile shape shown under `rules` below.
+
 **It's the only config file you need.** `record.config` already holds the full `ProjectConfig`,
 and `setup --config` accepts the lockfile directly, so you can re-run a non-interactive setup
 from it:
