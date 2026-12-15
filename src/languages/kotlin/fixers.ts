@@ -5,6 +5,7 @@
  * there is no Kotlin preset to record.
  */
 import path from 'node:path'
+import { fixDenyListGate } from '../../base/ci-gate-fix.js'
 import type { Fixer } from '../../base/fixers.js'
 import fs from '../../base/safe-fs.js'
 import { renderKotlinGitLabCI, renderKotlinWorkflow } from './ci.js'
@@ -31,7 +32,9 @@ export const KOTLIN_FIXERS: Fixer[] = [
 		appliesTo: ['GitHub Actions', 'Gradle CI'],
 		outputs: ['.github/workflows/ci.yml'],
 		canFixDrift: true,
-		async run({ targetDir }) {
+		async run({ targetDir, result, root }) {
+			const patched = await fixDenyListGate({ targetDir, result, root })
+			if (patched) return patched
 			const workflowsDir = path.join(targetDir, '.github', 'workflows')
 			await fs.ensureDir(workflowsDir)
 			await fs.writeFile(path.join(workflowsDir, 'ci.yml'), renderKotlinWorkflow())
