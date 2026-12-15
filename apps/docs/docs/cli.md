@@ -142,7 +142,7 @@ Some checks read live GitHub state over `gh`: branch protection, merge and secur
 
 ### CI token permissions
 
-**CI token permissions** fails when a generated `ci.yml` has no top-level `permissions:` block, so its jobs run with the repo's default `GITHUB_TOKEN`, which may be read/write. It only looks at a workflow with the generated `check-skip` job, and is `ok` when every job sets its own `permissions:`. `fix ci-permissions` adds `permissions: contents: read` above `jobs:` and leaves the jobs alone. A job that writes needs its own `permissions:`; the fixer refuses when a job without one publishes, runs `git push` or reads the token. It can't see every write (a third-party action, say), so check your own jobs.
+**CI token permissions** fails when a generated `ci.yml` has no top-level `permissions:` block, so its jobs run with the repo's default `GITHUB_TOKEN`, which may be read/write. It only looks at a workflow with the generated `check-skip` job, and is `ok` when every job sets its own `permissions:`. `fix ci-permissions` adds `permissions: contents: read` above `jobs:` and leaves the jobs alone. A job that writes needs its own `permissions:`; the fixer refuses when a job without one publishes, runs `git push` (with or without options such as `-C <dir>`) or reads the token. It can't see every write (a third-party action, say), so check your own jobs.
 
 ### Reusable workflow pins
 
@@ -328,6 +328,7 @@ Implementation note: the preview is computed by shadow-running the fixer in a te
 | `dependabot` | `.github/dependabot.yml` (monthly, grouped: production-minor/dev-minor/major-updates) + the `dependabot-automerge.yml` workflow — see [Dependabot strategy](./guides/dependabot-strategy.md) |
 | `renovate` | `renovate.json` (alternative to Dependabot) |
 | `codeql` | `.github/workflows/codeql.yml` (security scanning) |
+| `ci-permissions` | a top-level `permissions: contents: read` in a generated `ci.yml`, leaving its jobs as they are. Refuses when a job without its own `permissions:` publishes, runs `git push` (also `git -C <dir> push`) or reads the token |
 | `github-settings` | branch protection + auto-merge + workflow permissions + Dependabot vulnerability alerts, automated security fixes and private vulnerability reporting (the `Security updates` check) + a code-scanning branch ruleset (when CodeQL is on, the `Code-scanning gate` check) via `gh api` (mutates the remote repo). Applies [`rules.github`](./reference/repo-tooling-json.mdx#rulesgithub--the-github-settings-this-repo-should-have) when the repo declares it |
 | `milestones` | closes 100%-complete open milestones, then opens a rolling `next` one if none is left, via `gh api` (mutates the remote repo). Never deletes one. Explicit-only, and refuses to close anything when a workflow, in the working tree or on the default branch, runs on milestone close, since that publishes — see [milestone hygiene](./guides/git-flow.md#milestones) |
 | `codeowners` | `.github/CODEOWNERS` with commented examples |
