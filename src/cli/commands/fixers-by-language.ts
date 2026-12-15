@@ -1,15 +1,17 @@
 import { BASE_FIXERS, type Fixer } from '../../base/fixers.js'
+import { GO_FIXERS } from '../../languages/go/fixers.js'
 import { FIXERS } from '../../languages/js/fixers.js'
 import { PERL_FIXERS } from '../../languages/perl/fixers.js'
 import { PYTHON_FIXERS } from '../../languages/python/fixers.js'
 import { SWIFT_FIXERS } from '../../languages/swift/fixers.js'
 
-/** The module-specific fixer set per detected language (#286, #289, #290, #303). */
+/** The module-specific fixer set per detected language (#286, #289, #290, #303, #1093). */
 const LANGUAGE_FIXERS: Record<string, Fixer[]> = {
 	js: FIXERS,
 	swift: SWIFT_FIXERS,
 	python: PYTHON_FIXERS,
 	perl: PERL_FIXERS,
+	go: GO_FIXERS,
 }
 
 /**
@@ -29,4 +31,5 @@ export const ALL_FIXERS: Fixer[] = [
 	...SWIFT_FIXERS,
 	...PYTHON_FIXERS,
 	...PERL_FIXERS,
+	...GO_FIXERS,
 ]

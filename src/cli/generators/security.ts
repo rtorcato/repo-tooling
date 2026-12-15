@@ -20,6 +20,9 @@ function dependabotConfig(
 	ecosystem: string | null,
 	containers: ContainerEcosystems = NO_CONTAINERS
 ): string {
+	// gomod has no versioning strategies: Go's minimum version selection always
+	// raises the go.mod requirement, which is what `increase` asks for elsewhere.
+	const versioning = ecosystem === 'gomod' ? '' : '\n    versioning-strategy: increase'
 	const manifest =
 		ecosystem === null
 			? ''
@@ -34,8 +37,7 @@ function dependabotConfig(
     # release fails the frozen-lockfile install in CI).
     cooldown:
       default-days: 7
-    open-pull-requests-limit: 5
-    versioning-strategy: increase
+    open-pull-requests-limit: 5${versioning}
     commit-message:
       prefix: chore
       include: scope
