@@ -35,6 +35,12 @@ import { detectAuditLanguage } from '../cli/utils/detect-language.js'
 import type { Lockfile } from '../cli/utils/lockfile.js'
 import { resolveLanguageModule } from '../languages/registry.js'
 import {
+	addCodeQLLanguages,
+	codeqlLanguagesFor,
+	findCodeQLWorkflow,
+	missingCodeQLLanguages,
+} from './codeql.js'
+import {
 	applyGithubSettings,
 	applyReleaseEnvironment,
 	RELEASE_ENV_CHECK,
@@ -242,17 +248,38 @@ export const BASE_FIXERS: Fixer[] = [
 		description: 'Scaffold .github/workflows/codeql.yml (security scanning)',
 		appliesTo: ['CodeQL'],
 		outputs: ['.github/workflows/codeql.yml'],
+		canFixDrift: true,
 		async run({ targetDir, root = targetDir }) {
-			const { codeqlLanguages, label } = await moduleFor(targetDir)
+			const { codeqlLanguages: moduleLanguages, label } = await moduleFor(targetDir)
 			// Say so rather than reporting a successful fix that wrote nothing: the
 			// generator correctly emits no workflow for an empty matrix (Perl, #289),
 			// and a silent no-op reads as "done".
-			if (codeqlLanguages.length === 0) {
+			if (moduleLanguages.length === 0) {
 				console.error(chalk.yellow(`   skipped — CodeQL has no ${label} analyzer`))
 				return { filesWritten: [] }
 			}
+			// A second manifest at the root is a second language to scan (#1142).
+			const codeqlLanguages = await codeqlLanguagesFor(targetDir, moduleLanguages)
 			// GitHub only runs workflows from the repo root; `.github/` in a package is
 			// dead (#862). Paths stay relative to targetDir, like every other output.
+			const existing = await findCodeQLWorkflow(root)
+			if (existing) {
+				// An existing workflow is the repo's own: add what it lacks to the matrix
+				// and leave everything else, languages and steps, as written (#1142).
+				const missing = missingCodeQLLanguages(existing.content, codeqlLanguages)
+				if (missing.length === 0) return { filesWritten: [] }
+				const updated = addCodeQLLanguages(existing.content, missing)
+				if (updated === null) {
+					console.error(
+						chalk.yellow(
+							`   skipped — ${path.relative(root, existing.file)} has no inline \`language: [...]\` matrix to extend; add ${missing.join(', ')} by hand`
+						)
+					)
+					return { filesWritten: [] }
+				}
+				await fs.writeFile(existing.file, updated)
+				return { filesWritten: [path.relative(targetDir, existing.file)] }
+			}
 			const written = await generateCodeQLWorkflow(root, codeqlLanguages)
 			return { filesWritten: written.map((f) => path.relative(targetDir, path.join(root, f))) }
 		},
