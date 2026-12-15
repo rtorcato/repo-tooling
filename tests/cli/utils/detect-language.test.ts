@@ -113,6 +113,17 @@ describe('detectLanguage', () => {
 		expect(await detectLanguage(dir)).toBe(language)
 	})
 
+	it('keeps js when an app framework sits next to Cargo.toml', async () => {
+		const dir = newTmpDir()
+		await fs.writeJson(join(dir, 'package.json'), { private: true, devDependencies: { vite: '1' } })
+		await fs.writeFile(join(dir, 'Cargo.toml'), '[package]\n')
+		expect(await detectLanguage(dir)).toBe('js')
+		await fs.writeJson(join(dir, '.repo-tooling.json'), {
+			record: { config: { language: 'rust' } },
+		})
+		expect(await detectLanguage(dir)).toBe('rust')
+	})
+
 	it('ignores a declared js with no package.json', async () => {
 		const dir = newTmpDir()
 		await fs.writeFile(join(dir, 'go.mod'), 'module example.com/x\n')

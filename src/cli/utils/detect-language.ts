@@ -25,9 +25,10 @@ export type DetectedLanguage =
  * With no `package.json` at all, a Gradle script gets no priority: a Python or
  * Perl repo with one keeps its language.
  *
- * Beside a `go.mod`, a `package.json` that depends on an app framework is a JS
- * app with a Go backend and stays JS (#1102). Where the guess is wrong, the
- * lockfile's `language: "js"` or `"go"` settles it.
+ * Beside a `go.mod` or `Cargo.toml`, a `package.json` that depends on an app
+ * framework is a JS app with a native backend and stays JS (#1102, #1095). Where
+ * the guess is wrong, the lockfile's `language: "js"`, `"go"` or `"rust"`
+ * settles it.
  */
 const GRADLE_MARKERS = ['settings.gradle.kts', 'build.gradle.kts'] as const
 
@@ -54,8 +55,11 @@ const APP_FRAMEWORKS = [
 	'react-scripts',
 ]
 
-async function isJsAppBesideGo(dir: string): Promise<boolean> {
-	if (!(await fs.pathExists(path.join(dir, 'go.mod')))) return false
+async function isJsAppBesideNative(dir: string): Promise<boolean> {
+	const native = await Promise.all(
+		['go.mod', 'Cargo.toml'].map((marker) => fs.pathExists(path.join(dir, marker)))
+	)
+	if (!native.includes(true)) return false
 	const pkg = await fs.readJson(path.join(dir, 'package.json')).catch(() => null)
 	const dependencies = { ...pkg?.dependencies, ...pkg?.devDependencies }
 	return APP_FRAMEWORKS.some((name) => name in dependencies)
@@ -88,13 +92,13 @@ async function declaresNoLanguage(dir: string): Promise<boolean> {
 export async function detectLanguage(dir: string): Promise<DetectedLanguage> {
 	const declared = await declaredLanguage(dir)
 	if (declared === 'none') return 'unknown'
-	// The two that share a root often enough to need a say (#1102), and only while
+	// The ones that share a root often enough to need a say (#1102), and only while
 	// their manifest is there to back it.
-	if (declared === 'js' || declared === 'go') {
-		const manifest = declared === 'js' ? 'package.json' : 'go.mod'
+	if (declared === 'js' || declared === 'go' || declared === 'rust') {
+		const manifest = { js: 'package.json', go: 'go.mod', rust: 'Cargo.toml' }[declared]
 		if (await fs.pathExists(path.join(dir, manifest))) return declared
 	}
-	if (!(await shipsJs(dir)) && !(await isJsAppBesideGo(dir))) {
+	if (!(await shipsJs(dir)) && !(await isJsAppBesideNative(dir))) {
 		for (const [language, marker] of [
 			['swift', 'Package.swift'],
 			['go', 'go.mod'],
