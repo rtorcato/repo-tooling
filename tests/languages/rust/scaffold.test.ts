@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import fs from 'fs-extra'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { runDoctor } from '../../../src/cli/commands/doctor.js'
 import { buildPresetConfig, computeFileList } from '../../../src/cli/commands/setup-presets.js'
 import { runRustChecks } from '../../../src/languages/rust/checks.js'
@@ -63,5 +63,26 @@ describe('rust-library preset', () => {
 		await generateRustProject(buildPresetConfig('rust-library', 'demo'), dir)
 		expect(await fs.readFile(join(dir, 'Cargo.toml'), 'utf-8')).toBe(manifest)
 		expect(await fs.pathExists(join(dir, 'src'))).toBe(false)
+	})
+
+	// #1153: deny.toml is a project's own licence allow-list, bans and ignores.
+	it('keeps an existing, customised deny.toml and says so', async () => {
+		const dir = newTmpDir()
+		const custom = '[licenses]\nallow = ["MIT"]\n'
+		await fs.writeFile(join(dir, 'deny.toml'), custom)
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+		try {
+			await generateRustProject(buildPresetConfig('rust-library', 'demo'), dir)
+			expect(log).toHaveBeenCalledWith(expect.stringContaining('deny.toml already exists'))
+		} finally {
+			log.mockRestore()
+		}
+		expect(await fs.readFile(join(dir, 'deny.toml'), 'utf-8')).toBe(custom)
+	})
+
+	it('writes deny.toml on a fresh crate', async () => {
+		const dir = newTmpDir()
+		await generateRustProject(buildPresetConfig('rust-library', 'demo'), dir)
+		expect(await fs.pathExists(join(dir, 'deny.toml'))).toBe(true)
 	})
 })
