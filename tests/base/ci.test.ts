@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
 	type CiJob,
@@ -64,7 +66,7 @@ describe('renderGitHubWorkflow', () => {
 			SWIFT_JOB,
 		])
 		expect(yaml).not.toMatch(/\n\n\n/)
-		expect(yaml.endsWith('cancelled "* ]]\n')).toBe(true)
+		expect(yaml.endsWith('done\n')).toBe(true)
 	})
 
 	it('ends with a `ci` gate that needs every job and runs even when one fails (#816)', () => {
@@ -77,7 +79,24 @@ describe('renderGitHubWorkflow', () => {
 		expect(gate).toContain('if: always()')
 		// Not skip-guarded: a skipped required check would pass a red run.
 		expect(gate).not.toContain('should-skip')
-		expect(gate).toContain('[[ " $RESULTS " != *" failure "* && " $RESULTS " != *" cancelled "* ]]')
+	})
+
+	// Run the gate's real script: an `abandoned` job (no runner was ever assigned)
+	// is neither `failure` nor `cancelled`, so only an allow-list catches it (#1105).
+	it.each([
+		['the rendered gate', renderGitHubWorkflow([{ id: 'build', steps: '      - run: a' }])],
+		["this repo's gate", readFileSync('.github/workflows/ci.yml', 'utf8')],
+	])('%s passes only success and skipped results', (_, yaml) => {
+		const gate = yaml.slice(yaml.indexOf('\n  ci:\n'))
+		const script = gate.slice(gate.indexOf('run: |\n') + 'run: |\n'.length)
+		const passes = (results: string) =>
+			spawnSync('bash', ['-e', '-c', script], { env: { ...process.env, RESULTS: results } })
+				.status === 0
+
+		expect(passes('success skipped success')).toBe(true)
+		for (const bad of ['failure', 'cancelled', 'abandoned', 'timed_out']) {
+			expect(passes(`success ${bad} skipped`), bad).toBe(false)
+		}
 	})
 })
 

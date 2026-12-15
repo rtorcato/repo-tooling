@@ -204,7 +204,9 @@ function gateJob(ids: readonly string[]): string {
           RESULTS: \${{ join(needs.*.result, ' ') }}
         run: |
           echo "$RESULTS"
-          [[ " $RESULTS " != *" failure "* && " $RESULTS " != *" cancelled "* ]]`
+          for result in $RESULTS; do
+            [[ $result == success || $result == skipped ]] || exit 1
+          done`
 }
 
 /** Wrap language-supplied jobs in the shared workflow shell. */
