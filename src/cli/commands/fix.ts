@@ -202,6 +202,11 @@ async function previewFixer(
 				return first !== 'node_modules' && first !== 'dist' && first !== 'build' && first !== '.git'
 			},
 		})
+		// Fixers that write at the repo root need to see what is already there (#1114).
+		const rootGithub = path.join(realRoot, '.github')
+		if (tmpPkg !== tmpDir && (await fs.pathExists(rootGithub))) {
+			await fs.copy(rootGithub, path.join(tmpDir, '.github'))
+		}
 		// assumeYes: a preview must never prompt.
 		let written: string[]
 		// The copy keeps the repo's symlinks, so guard the shadow run against the copy.
