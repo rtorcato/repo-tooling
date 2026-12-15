@@ -164,6 +164,49 @@ const GO_CI_GATES: ReadonlyArray<{ label: string; pattern: RegExp }> = [
 	{ label: '`go test -race`', pattern: /\bgo\s+test\b[^\n]*\s-race\b/ },
 ]
 
+const versionKey = (v: string): number => {
+	const [major = '0', minor = '0'] = v.split('.')
+	return Number.parseInt(major, 10) * 1000 + Number.parseInt(minor, 10)
+}
+
+/**
+ * The `major.minor` Go releases a workflow pins explicitly: `go-version:` values
+ * and `go:` matrix entries (block or inline list). Expressions (`${{ ... }}`),
+ * `stable` and `go-version-file` carry no literal release, so they yield nothing.
+ */
+export function pinnedGoVersions(ci: string): string[] {
+	const versions: string[] = []
+	const take = (text: string) => {
+		for (const m of text.matchAll(/(?<![\d.])(\d+\.\d+)(?:\.(?:x|\d+))?(?![\d.])/g)) {
+			if (m[1]) versions.push(m[1])
+		}
+	}
+	for (const m of ci.matchAll(/^\s*-?\s*go-version:[ \t]*(.*)$/gm)) take(m[1] ?? '')
+	for (const m of ci.matchAll(/^[ \t]*go:[ \t]*(\[[^\]\n]*\])/gm)) take(m[1] ?? '')
+	for (const m of ci.matchAll(/^([ \t]*)go:[ \t]*\n((?:\1[ \t]+-[^\n]*\n?)+)/gm)) take(m[2] ?? '')
+	return versions
+}
+
+/**
+ * The newest release a workflow pins, when it is older than the go.mod floor: a
+ * generated ci.yml left behind when go.mod moved on (#1146). Null when the
+ * workflow pins nothing literal (`go-version-file: go.mod`, hand-written
+ * expressions), when go.mod has no `go` directive, or when nothing is stale.
+ */
+async function staleGoPin(
+	dir: string,
+	ci: string
+): Promise<{ pinned: string; floor: string } | null> {
+	const modPath = path.join(dir, 'go.mod')
+	if (!(await fs.pathExists(modPath))) return null
+	const floor = declaredGoFloor(await fs.readFile(modPath, 'utf-8'))
+	if (!floor) return null
+	const pins = pinnedGoVersions(ci)
+	if (pins.length === 0) return null
+	const newest = pins.reduce((a, b) => (versionKey(b) > versionKey(a) ? b : a))
+	return versionKey(newest) < versionKey(floor) ? { pinned: newest, floor } : null
+}
+
 export async function checkGoCI(dir: string): Promise<CheckResult> {
 	const check = 'Go CI'
 	const hint =
@@ -175,6 +218,15 @@ export async function checkGoCI(dir: string): Promise<CheckResult> {
 	const missing = GO_CI_GATES.filter((gate) => !gate.pattern.test(contents)).map((g) => g.label)
 	if (missing.length > 0) {
 		return { check, status: 'drift', detail: `CI never runs ${missing.join(', ')}`, hint }
+	}
+	const stale = await staleGoPin(dir, contents)
+	if (stale) {
+		return {
+			check,
+			status: 'drift',
+			detail: `CI pins Go ${stale.pinned} at most, older than go.mod's go ${stale.floor}`,
+			hint,
+		}
 	}
 	return {
 		check,
