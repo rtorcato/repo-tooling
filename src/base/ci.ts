@@ -288,6 +288,9 @@ on:
 jobs:
   analyze:
     name: Analyze
+    # A private repo without code scanning rejects the results upload. One that
+    # has it sets the CODEQL_ENABLED repository variable to "true".
+    if: github.event.repository.visibility == 'public' || vars.CODEQL_ENABLED == 'true'
     runs-on: ubuntu-latest
     permissions:
       actions: read
