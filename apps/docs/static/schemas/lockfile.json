@@ -240,6 +240,13 @@
 						"bun": {
 							"type": "boolean"
 						},
+						"packageManager": {
+							"type": "string",
+							"enum": [
+								"pnpm",
+								"bun"
+							]
+						},
 						"docs": {
 							"type": "object",
 							"additionalProperties": false,

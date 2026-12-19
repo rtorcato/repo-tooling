@@ -15,6 +15,7 @@ export const PINS: Record<string, string> = {
 	'actions/checkout@v7': '3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1',
 	'actions/setup-node@v7': '8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0',
 	'pnpm/action-setup@v6': '73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1',
+	'oven-sh/setup-bun@v2': '0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0',
 	'actions/cache@v6': '55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0',
 	'actions/upload-artifact@v7': 'cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2',
 	'actions/configure-pages@v5': '983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0',

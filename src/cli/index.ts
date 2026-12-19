@@ -40,6 +40,10 @@ program
 		'--no-ai-setup',
 		'Skip the AI agent files (AGENTS.md, CLAUDE.md, .claude/, .cursor/, Copilot, .mcp.json.example)'
 	)
+	.option(
+		'--package-manager <pnpm|bun>',
+		'Package manager for the scaffold (default pnpm). Bun is opt-in, not yet with Vite+, Turborepo, Nx or GitLab CI'
+	)
 	.option('--dry-run', 'Print the resolved config and file list, write nothing')
 	.option('--config-schema', 'Print the JSON Schema for ProjectConfig and exit')
 	// Seeds the wizard, never skips it (#563) — every answer is still yours.
