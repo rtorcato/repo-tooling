@@ -1,5 +1,27 @@
 # @rtorcato/repo-tooling
 
+## 6.10.1
+
+### Patch Changes
+
+- 28b91ce: The generated agent rules no longer say Dependabot PRs auto-merge in every repo: auto-merge applies only where `dependabot-automerge.yml` exists and `rules.dependabot.onPr` is not `"label"`. Run `repo-tooling fix ai` to refresh an existing block.
+- a53f68a: `fix cargo-deny` now prints a hint when `Cargo.toml` has no `license` or `license-file`, since `cargo deny` fails such a crate as unlicensed. It still never edits `Cargo.toml`. The Rust reference page explains the two ways out.
+- 256bf6e: The generated CI workflow now groups its concurrency by pull request number instead of `github.ref`. A label change on an already merged PR runs with `github.ref` set to the default branch and used to cancel the push run on `main` (#1109).
+- 1f951bc: `fix ci-permissions` now refuses to make `ci.yml` read-only when a job pushes with git options between `git` and `push` (`git -C site push`, `git -c user.name=x push`), and `cli.md` lists the `ci-permissions` target in "Available targets" (#1145).
+- 2b4d65d: CodeQL now scans both languages of a `package.json` beside a `go.mod` or `Cargo.toml` (#1142). `fix codeql` writes both into the matrix, and `doctor` reports a workflow that names its languages but leaves one out as drift. `fix codeql` adds the missing language to an existing workflow's `language: [...]` matrix and keeps the languages and steps already there.
+- b0c323b: The generated `codeql.yml` now skips on a private repo, where the results upload is rejected without code scanning, and runs once the repo is public. A private repo that has code scanning opts back in by setting the `CODEQL_ENABLED` repository variable to `true`.
+- 6085285: `copy <preset>` no longer replaces an existing file whose content differs from the preset: it stops, names the file and exits 1, and `--force` overwrites it. `setup --preset rust-library` keeps an existing `deny.toml` and says so. `fix` still re-copies a drifted file (#1153).
+- c040abc: `doctor` now reports drift for a generated `ci.yml` whose `ci` gate still uses the old deny-list (it fails only on `failure` and `cancelled`, so a job that never ran, reported as `abandoned`, reads as green). `fix github-actions`, and the `swift-ci`, `python-ci`, `perl-ci`, `go-ci`, `kotlin-ci` and `rust-ci` targets, replace just that gate line with the allow-list (only `success` and `skipped` pass) when it is the only finding, so the repo's own jobs and steps stay (#1129).
+- d144274: `fix lockfile`, the command the docs tell every repo to run, now works beyond JS. On Go, Python, Swift and Rust it runs that language's own target (`go-lockfile`, `python-lockfile`, `swift-lockfile`, `rust-lockfile`). On Kotlin and Perl, which have no lockfile fixer because there is no preset to record, it says so, points to the docs for writing `.repo-tooling.json` by hand, and exits 1 instead of printing `Unknown fix target`. With `--json` the error is `no-lockfile-fixer` (#1144).
+- 5f5e70a: `doctor` now flags a Go `ci.yml` that pins only Go releases older than the `go.mod` floor (`Go CI` drift), and `fix go-ci` regenerates it. Workflows using `go-version-file` or an expression are left alone (#1146).
+- bda291a: `fix go-gitlab-ci`: when `go.mod` declares a Go release newer than the pinned golangci-lint image supports, the generated GitLab lint job now installs golangci-lint with the pipeline's Go instead of using the prebuilt image, which refuses the module. This matches the GitHub job (#1141).
+- 92f1d60: `setup --preset go-library` no longer writes `package v2` (or `v3`, …) when the project directory is named like a major version; the package is named `pkgv2` instead.
+- 0e0f483: `fix python-ci --directory <dir>` for a Python package below the repo root now writes `.github/workflows/python-<dir>.yml` at the root, with `working-directory` set, instead of a nested workflow GitHub ignores. `doctor --directory <dir>` judges CI at the root too, so the drift clears (#1114).
+- 7a10681: `setup --preset python-library` / `python-cli` now refuses a package name that scaffolds a broken project: a Python keyword (`class`), a standard-library module (`logging`) or a tool the scaffold installs (`pytest`). The wizard rejects it at the prompt too. `setup --dry-run` no longer creates the target directory (#1115).
+- 221ecb2: `fix python-ci` and `fix python-gitlab-ci` on a pip repo that has a `requirements.txt` now install it (`pip install -r requirements.txt`) before the project and the tools, so the typecheck and pytest jobs no longer die with `ImportError` on the first third-party import. Repos without a requirements file, and uv repos, get the same CI as before (#1134).
+- 423f18a: `doctor`'s Rust CI check no longer counts a CI that only installs `cargo-deny` (or has a step named "cargo deny") as running the gate; it needs `cargo deny … check` or the `cargo-deny-action` (#1149).
+- 54e9338: The Claude skill and the AGENTS.md, Cursor and Copilot rules now match the repo language (#1099). Swift, Perl, Python, Go, Kotlin and Rust repos, and repos with no known stack, no longer get TS/JS guidance. Run `fix ai` to replace what is already there.
+
 ## 6.10.0
 
 ### Minor Changes
