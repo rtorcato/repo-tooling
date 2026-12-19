@@ -1,3 +1,9 @@
+import {
+	isPackageManager,
+	PACKAGE_MANAGERS,
+	type PackageManager,
+	packageManagerConflicts,
+} from '../../base/package-manager.js'
 import { goFileList } from '../../languages/go/scaffold.js'
 import { pythonFileList } from '../../languages/python/scaffold.js'
 import { rustFileList } from '../../languages/rust/scaffold.js'
@@ -367,6 +373,7 @@ export const CONFIG_SCHEMA = {
 		docsSite: { type: 'boolean', deprecated: true },
 		brand: { type: 'boolean', deprecated: true },
 		bun: { type: 'boolean' },
+		packageManager: { type: 'string', enum: ['pnpm', 'bun'] },
 		docs: {
 			type: 'object',
 			additionalProperties: false,
@@ -402,6 +409,11 @@ export function validateProjectConfig(input: unknown): ConfigValidationResult {
 	}
 	if ('docs' in obj) errors.push(...validateDocs(obj.docs))
 	if (obj.vitePlus === true) errors.push(...vitePlusConflicts(obj))
+	if (obj.packageManager !== undefined && !isPackageManager(obj.packageManager)) {
+		errors.push(`packageManager must be one of: ${PACKAGE_MANAGERS.join(', ')}`)
+	} else {
+		errors.push(...packageManagerConflicts(obj as { packageManager?: PackageManager }))
+	}
 	return { valid: errors.length === 0, errors }
 }
 

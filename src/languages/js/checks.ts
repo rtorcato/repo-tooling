@@ -4,6 +4,7 @@ import type { BadgeAudience, FileCheck, GitHooksProfile } from '../../base/check
 import { checkFile, hookHasUncommented } from '../../base/checks.js'
 import { type GitExec, realGitExec } from '../../base/git-identity.js'
 import { gitRoot } from '../../base/github-settings.js'
+import { detectPackageManager } from '../../base/package-manager.js'
 import {
 	CLAUDE_SETTINGS_FILE,
 	readClaudeSettings,
@@ -346,17 +347,14 @@ export function checkPackageJson(pkg: Pkg | null): CheckResult {
 }
 
 /**
- * Whether the repo installs with pnpm. Three independent signals, any of which
- * is enough: the workspace file, the lockfile, or a `packageManager` that
- * already names pnpm. Shared so `packageManager` and `pnpm settings` agree on
- * what "a pnpm repo" means.
+ * Whether the repo installs with pnpm: `detectPackageManager` says so (#1180).
+ * Shared so `packageManager` and `pnpm settings` agree on what "a pnpm repo"
+ * means. For a repo with no `packageManager` setting and no Bun signal it keeps
+ * the three signals it always used (the workspace file, the lockfile, a
+ * `packageManager` that names pnpm), so pnpm repos are judged exactly as before.
  */
 export async function usesPnpm(dir: string, pkg: Pkg | null): Promise<boolean> {
-	return (
-		(await fs.pathExists(path.join(dir, WORKSPACE_FILE))) ||
-		(await fs.pathExists(path.join(dir, 'pnpm-lock.yaml'))) ||
-		((pkg?.packageManager as string | undefined) ?? '').startsWith('pnpm')
-	)
+	return (await detectPackageManager(dir, pkg)) === 'pnpm'
 }
 
 /**

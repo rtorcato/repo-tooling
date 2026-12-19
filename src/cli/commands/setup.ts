@@ -4,6 +4,13 @@ import fs from 'fs-extra'
 import inquirer from 'inquirer'
 import { classifyGitEmail, realGitExec } from '../../base/git-identity.js'
 import { gitRoot } from '../../base/github-settings.js'
+import {
+	bunGitlabConflict,
+	isPackageManager,
+	PACKAGE_MANAGERS,
+	type PackageManager,
+	packageManagerConflicts,
+} from '../../base/package-manager.js'
 import { setWriteRoot } from '../../base/safe-fs.js'
 import { collectSecretUses, requiredSecrets, secretHints } from '../../base/secrets.js'
 import {
@@ -107,6 +114,14 @@ export interface ProjectConfig {
 	 * libraries. When set, setup emits a bunfig.toml and the Bun-typed tsconfig.
 	 */
 	bun?: boolean
+	/**
+	 * Which package manager the scaffold targets (#1180). Missing means pnpm, so
+	 * every existing lockfile reads as before and `LOCKFILE_VERSION` stays put.
+	 * Independent of `bun`, the runtime flag: a Bun runtime project can still
+	 * install with pnpm, and the other way round. `bun` here is opt-in and pnpm-
+	 * only features (Vite+, Turborepo, Nx, GitLab CI) refuse it for now (#1179).
+	 */
+	packageManager?: PackageManager
 }
 
 export interface SetupOptions {
@@ -120,6 +135,8 @@ export interface SetupOptions {
 	yes?: boolean
 	/** `--from <owner/repo>`: seed the wizard's defaults from that repo's lockfile (#563). */
 	from?: string
+	/** `--package-manager <pnpm|bun>`: overrides the config's `packageManager` (#1180). */
+	packageManager?: string
 	/** `--no-ai-setup` sets this false: skip the AI agent files whatever the config says (#830). */
 	aiSetup?: boolean
 }
@@ -269,7 +286,12 @@ async function resolveConfig(options: SetupOptions): Promise<ProjectConfig | nul
 		if (seeded === null) return null
 		seed = seeded
 	}
-	return promptForConfig(path.resolve(options.directory), seed, options.aiSetup === false)
+	return promptForConfig(
+		path.resolve(options.directory),
+		seed,
+		options.aiSetup === false,
+		options.packageManager as PackageManager | undefined
+	)
 }
 
 export async function setupProject(options: SetupOptions) {
@@ -287,6 +309,16 @@ export async function setupProject(options: SetupOptions) {
 		console.log(chalk.gray(`Setting up tooling in: ${targetDir}\n`))
 	}
 
+	if (options.packageManager !== undefined && !isPackageManager(options.packageManager)) {
+		console.error(
+			chalk.red(
+				`\n❌ Unknown package manager: ${options.packageManager}. Available: ${PACKAGE_MANAGERS.join(', ')}\n`
+			)
+		)
+		process.exitCode = 1
+		return
+	}
+
 	try {
 		// A scaffold into an existing clone must not write through its committed symlinks (#908).
 		setWriteRoot((await gitRoot(targetDir)) ?? targetDir)
@@ -300,6 +332,43 @@ export async function setupProject(options: SetupOptions) {
 		if (config === null) return
 		// Also covers --config and the Swift wizard, which never ask.
 		if (options.aiSetup === false) config.aiSetup = false
+		// `--package-manager` wins over a preset, a config file and a seed. pnpm is
+		// the default, so it is recorded as no setting at all (#1180).
+		if (options.packageManager === 'bun') config.packageManager = 'bun'
+		else if (options.packageManager === 'pnpm') delete config.packageManager
+		// Bun is JS-only, and four things stay pnpm-only in v1 (#1179). Checked before
+		// the dry-run output, like the Python name, so the preview promises only what
+		// a run would write.
+		const pmErrors: string[] = [
+			...(config.packageManager !== undefined && nativeToolchain(config)
+				? [
+						`packageManager '${config.packageManager}' only applies to JavaScript/TypeScript projects`,
+					]
+				: []),
+			...packageManagerConflicts(config),
+		]
+		const gitlab = await bunGitlabConflict(targetDir, config)
+		if (gitlab) pmErrors.push(gitlab)
+		if (pmErrors.length > 0) {
+			console.error(chalk.red('\n❌ Cannot scaffold with this package manager:'))
+			for (const error of pmErrors) console.error(chalk.red(`   - ${error}`))
+			console.error(chalk.gray('   Use pnpm for these, or drop the option that conflicts.\n'))
+			process.exitCode = 1
+			return
+		}
+		// The setting exists, but no generator reads it yet: the Bun scaffold lands in the
+		// next steps of #1179. Writing a repo that records `bun` next to pnpm files would be
+		// worse than refusing, so only the preview works until then.
+		if (config.packageManager === 'bun' && !dryRun) {
+			console.error(
+				chalk.red("\n❌ packageManager 'bun' can only be previewed with --dry-run for now.")
+			)
+			console.error(
+				chalk.gray('   The Bun scaffold is not written yet (#1179). Use pnpm to scaffold.\n')
+			)
+			process.exitCode = 1
+			return
+		}
 		// `--config` can name a language with no scaffolder; falling through would
 		// write a package.json into a Gradle repo.
 		if (config.language === 'kotlin') return explainNotScaffoldable(LANGUAGES.kotlin)
@@ -526,7 +595,9 @@ async function promptForConfig(
 	targetDir: string,
 	seed?: ProjectConfig,
 	/** `--no-ai-setup` already answered the AI question with no. */
-	skipAi = false
+	skipAi = false,
+	/** `--package-manager` already answered the package-manager question. */
+	forcedPackageManager?: PackageManager
 ): Promise<ProjectConfig | null> {
 	const language = await promptForLanguage(targetDir, seed)
 
@@ -651,13 +722,26 @@ async function promptForConfig(
 			],
 		},
 		{
+			type: 'select',
+			name: 'packageManager',
+			message: '📦 Which package manager?',
+			choices: [
+				{ name: '🐙 pnpm (default)', value: 'pnpm' },
+				{ name: '🥟 Bun (opt-in; no Vite+, Turborepo, Nx or GitLab CI yet)', value: 'bun' },
+			],
+			default: seed?.packageManager ?? 'pnpm',
+			when: () => !forcedPackageManager,
+		},
+		{
 			type: 'confirm',
 			name: 'vitePlus',
 			message: '⚡ Use Vite+ (one `vp` toolchain for lint, format, test and build)?',
 			default: seed?.vitePlus ?? false,
-			// Same two types validateProjectConfig accepts for vitePlus (#897).
+			// Same two types validateProjectConfig accepts for vitePlus (#897). Vite+
+			// is pnpm-only, so it isn't offered with Bun (#1180).
 			when: (answers: any) =>
-				answers.projectType === 'library' || answers.projectType === 'web-app',
+				(answers.projectType === 'library' || answers.projectType === 'web-app') &&
+				(forcedPackageManager ?? answers.packageManager) !== 'bun',
 		},
 		{
 			type: 'confirm',
@@ -833,7 +917,9 @@ async function promptForConfig(
 				{ name: '❌ None', value: 'none' },
 			],
 			default: seededOrchestrator,
-			when: () => hasWorkspace,
+			// Turborepo and Nx are pnpm-only for now, so Bun skips the question (#1180).
+			when: (answers: any) =>
+				hasWorkspace && (forcedPackageManager ?? answers.packageManager) !== 'bun',
 		},
 		{
 			type: 'confirm',
@@ -873,7 +959,9 @@ async function promptForConfig(
 			type: 'confirm',
 			name: 'bun',
 			message: '🥟 Target the Bun runtime (bunfig.toml + Bun-typed tsconfig)?',
-			default: seed?.bun ?? false,
+			// Bun as the package manager makes the runtime the likely answer too (#1180).
+			default: (answers: any) =>
+				seed?.bun ?? (forcedPackageManager ?? answers.packageManager) === 'bun',
 			// A runtime flag, not a project type — offer it for Node-compatible
 			// library/API targets, not the browser-framework types.
 			when: (answers: any) =>
@@ -884,6 +972,7 @@ async function promptForConfig(
 	// Answered, not inferred: with Vite+ the skipped questions leave nothing in
 	// `answers`, and the config must still say what validateProjectConfig wants.
 	const vitePlus = answers.vitePlus === true
+	const packageManager: PackageManager = forcedPackageManager ?? answers.packageManager ?? 'pnpm'
 
 	return {
 		projectName: answers.projectName,
@@ -931,6 +1020,8 @@ async function promptForConfig(
 		nx: answers.orchestrator === 'nx',
 		tailwind: answers.tailwind ?? false,
 		bun: answers.bun ?? false,
+		// Only written for Bun: a pnpm config stays exactly what it was (#1180).
+		...(packageManager === 'bun' && { packageManager }),
 	}
 }
 
