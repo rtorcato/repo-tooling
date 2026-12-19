@@ -164,7 +164,7 @@ const BACKEND_MANIFESTS = [
 ] as const
 
 /** The ecosystems of the other manifests beside `ecosystem`'s, for a JS + Go or Rust root. */
-async function besideManifests(dir: string, ecosystem: string | null): Promise<string[]> {
+export async function besideManifests(dir: string, ecosystem: string | null): Promise<string[]> {
 	if (ecosystem === 'npm') {
 		const found: string[] = []
 		for (const [name, file] of BACKEND_MANIFESTS) {

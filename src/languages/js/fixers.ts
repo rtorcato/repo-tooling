@@ -134,6 +134,7 @@ import type { ProjectConfig } from '../../cli/commands/setup.js'
 
 // The fixer contract moved to src/base/fixers.ts when Swift became the second
 // module (#286) — import it from there.
+import { fixDenyListGate } from '../../base/ci-gate-fix.js'
 import { FixerAbort, type Fixer, type Pkg } from '../../base/fixers.js'
 import { onlyChangesetsReleaseDrift, onlyReleaseConcurrencyDrift } from '../../base/checks.js'
 import { gateReleaseWorkflow } from '../../base/github-settings.js'
@@ -666,6 +667,9 @@ export const FIXERS: Fixer[] = [
 					`run \`fix github-actions -d ${rel}\` from the repo root instead`
 				)
 			}
+			// Only the deny-list gate drifts: swap that one line, keep the repo's jobs (#1129).
+			const patched = await fixDenyListGate({ targetDir, result, root })
+			if (patched) return patched
 			// Nothing but release.yml's concurrency drifts: add the gate in place and
 			// leave ci.yml alone (#871). Regenerating dropped both files' own jobs.
 			if (result.check === 'GitHub Actions' && onlyReleaseConcurrencyDrift(result.detail)) {

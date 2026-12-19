@@ -88,6 +88,7 @@ import {
 	COMMITLINT_FILE_CHECK,
 	type GitHooksProfile,
 } from '../../base/checks.js'
+import { codeqlLanguagesFor } from '../../base/codeql.js'
 import type { CheckResult, CheckStatus } from '../../base/types.js'
 import {
 	allDeps,
@@ -534,7 +535,8 @@ async function runBaseChecks(
 	results.push(await checkGitHubActions(root, opts.presetWorkflow, opts.presetRelease ?? null))
 	results.push(await checkCiPermissions(root))
 	results.push(await checkDependabot(dir))
-	results.push(await checkCodeQL(root, opts.codeqlLanguages))
+	// A second manifest at the root adds its language to what CodeQL must scan (#1142).
+	results.push(await checkCodeQL(root, await codeqlLanguagesFor(dir, opts.codeqlLanguages)))
 	// #1038: a reusable-workflow caller pins a SHA, never a branch or tag.
 	results.push(await checkReusableWorkflowPins(root))
 	// #1060: a PR gate for docs drift; optional while repos adopt it.

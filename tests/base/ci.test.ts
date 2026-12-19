@@ -7,6 +7,7 @@ import {
 	renderGitHubWorkflow,
 	renderGitLabCI,
 } from '../../src/base/ci.js'
+import { declaredCodeQLLanguages } from '../../src/base/codeql.js'
 
 // The point of the skeleton (#283) is that it carries no Node in it. These tests
 // drive it with Swift-shaped steps — if a `setup-node` or `pnpm` ever leaks back
@@ -106,6 +107,14 @@ describe('renderCodeQLWorkflow', () => {
 		expect(renderCodeQLWorkflow(['javascript-typescript', 'python'])).toContain(
 			'language: [javascript-typescript, python]'
 		)
+	})
+
+	it('skips a private repo unless it opts in, keeping the matrix readable (#1171)', () => {
+		const workflow = renderCodeQLWorkflow(['go'])
+		expect(workflow).toContain(
+			"    if: github.event.repository.visibility == 'public' || vars.CODEQL_ENABLED == 'true'\n"
+		)
+		expect(declaredCodeQLLanguages(workflow)).toEqual(['go'])
 	})
 })
 

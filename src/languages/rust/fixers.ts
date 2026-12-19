@@ -6,6 +6,7 @@
 import path from 'node:path'
 import chalk from 'chalk'
 import fs from '../../base/safe-fs.js'
+import { fixDenyListGate } from '../../base/ci-gate-fix.js'
 import type { Fixer } from '../../base/fixers.js'
 import { buildPresetConfig } from '../../cli/commands/setup-presets.js'
 import { copyPreset } from '../../cli/utils/copy-preset.js'
@@ -13,6 +14,36 @@ import { LOCKFILE_NAME, writeLockfile } from '../../cli/utils/lockfile.js'
 import { renderRustGitLabCI, renderRustWorkflow } from './ci.js'
 import { RUST_HOOKS_DIR, installRustGitHooks } from './git-hooks.js'
 import { ensureRustGitignore } from './gitignore.js'
+
+/**
+ * True when `Cargo.toml` has a `[package]` with no `license`, `license-file` or
+ * `license.workspace` (#1152). `cargo deny` fails such a crate on itself
+ * (`error[unlicensed]`), and a `cargo new` crate starts out that way. A virtual
+ * workspace manifest has no `[package]`, so it never trips this.
+ */
+export async function crateLacksLicense(targetDir: string): Promise<boolean> {
+	let manifest: string
+	try {
+		manifest = await fs.readFile(path.join(targetDir, 'Cargo.toml'), 'utf-8')
+	} catch {
+		return false
+	}
+	let section = ''
+	let hasPackage = false
+	for (const raw of manifest.split(/\r?\n/)) {
+		const line = raw.trim()
+		const header = /^\[\s*([^\]]+?)\s*\]\s*(#.*)?$/.exec(line)
+		if (header) {
+			section = header[1] ?? ''
+			if (section === 'package') hasPackage = true
+			continue
+		}
+		if (section === 'package' && /^(license|license-file)(\s*=|\.workspace\s*=)/.test(line)) {
+			return false
+		}
+	}
+	return hasPackage
+}
 
 export const RUST_FIXERS: Fixer[] = [
 	{
@@ -34,6 +65,17 @@ export const RUST_FIXERS: Fixer[] = [
 		canFixDrift: true,
 		async run({ targetDir }) {
 			const result = await copyPreset('cargo-deny', targetDir)
+			// Never edits Cargo.toml: the licence is the author's call. Say why
+			// `cargo deny` will fail on the crate itself, and what clears it.
+			if (await crateLacksLicense(targetDir)) {
+				console.error(
+					chalk.yellow(
+						'   Cargo.toml has no `license` or `license-file`, so `cargo deny` fails on your own crate (error[unlicensed]).\n' +
+							'   Add `license = "<SPDX id>"` under [package], or for a crate that is not published set `publish = false`\n' +
+							'   and add `[licenses.private]` with `ignore = true` to deny.toml.'
+					)
+				)
+			}
 			return { filesWritten: [result.target] }
 		},
 	},
@@ -74,7 +116,9 @@ export const RUST_FIXERS: Fixer[] = [
 		appliesTo: ['GitHub Actions', 'Rust CI'],
 		outputs: ['.github/workflows/ci.yml'],
 		canFixDrift: true,
-		async run({ targetDir }) {
+		async run({ targetDir, result, root }) {
+			const patched = await fixDenyListGate({ targetDir, result, root })
+			if (patched) return patched
 			const workflowsDir = path.join(targetDir, '.github', 'workflows')
 			await fs.ensureDir(workflowsDir)
 			await fs.writeFile(path.join(workflowsDir, 'ci.yml'), renderRustWorkflow())

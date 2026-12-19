@@ -76,8 +76,12 @@ puts every intermediate branch commit on `main`:
 ### Required status checks
 
 Require exactly one context: **`ci`**. It's a gate job at the end of `ci.yml`
-that `needs:` every other job, runs with `if: always()`, and fails if any of them
-failed or was cancelled (skipped is fine).
+that `needs:` every other job, runs with `if: always()`, and passes only when
+every result is `success` or `skipped`. A job that never got a runner reports
+`abandoned`, and the gate fails on that too. An older generated `ci.yml` has a
+gate that fails only on `failure` and `cancelled`; `doctor` reports it as drift,
+and `fix github-actions` (or your language's CI target) replaces just that line
+when it is the only finding, leaving your own jobs alone.
 
 Never require a matrix leg such as `test (node 22)`. When the Node floor moves,
 that leg stops existing, never reports, and every PR sits at `BLOCKED` with all

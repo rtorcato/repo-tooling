@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import fs from 'fs-extra'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { PRESETS } from '../../../src/cli/utils/copy-preset.js'
+import { copyPreset, PRESETS, presetConflict } from '../../../src/cli/utils/copy-preset.js'
 
 const repoRoot = join(import.meta.dirname, '../../..')
 const pkg = fs.readJsonSync(join(repoRoot, 'package.json'))
@@ -56,5 +57,32 @@ describe('shipped preset paths', () => {
 			expect(fs.existsSync(join(repoRoot, rel)), `${subpath}: missing on disk`).toBe(true)
 			expect(published.has(rel), `${subpath}: not in package.json files`).toBe(true)
 		}
+	})
+})
+
+describe('presetConflict (#1153)', () => {
+	const dir = () => fs.mkdtempSync(join(tmpdir(), 'preset-conflict-'))
+
+	it('is null when the target is missing', async () => {
+		expect(await presetConflict('cargo-deny', dir())).toBeNull()
+	})
+
+	it('names the target when its content differs from the preset', async () => {
+		const d = dir()
+		fs.writeFileSync(join(d, 'deny.toml'), '# mine\n')
+		expect(await presetConflict('cargo-deny', d)).toBe('deny.toml')
+	})
+
+	it('is null when the target already matches the preset', async () => {
+		const d = dir()
+		await copyPreset('cargo-deny', d)
+		expect(await presetConflict('cargo-deny', d)).toBeNull()
+	})
+
+	it('leaves copyPreset itself overwriting, so fix keeps its drift behaviour', async () => {
+		const d = dir()
+		fs.writeFileSync(join(d, 'deny.toml'), '# mine\n')
+		await copyPreset('cargo-deny', d)
+		expect(fs.readFileSync(join(d, 'deny.toml'), 'utf8')).not.toBe('# mine\n')
 	})
 })

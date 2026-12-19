@@ -83,7 +83,7 @@ Running `setup` (or its alias `init`) launches an interactive wizard:
 
 | Prompt | Options |
 |---|---|
-| Primary language | `js` (default), `swift`, `python`, `perl` — defaults to whatever the directory looks like |
+| Primary language | `js` (default), `swift`, `python`, `go`, `rust`, `perl` — defaults to whatever the directory looks like |
 | Project name | defaults to directory name |
 | Project type | `library`, `web-app`, `node-api`, `nextjs-app`, `react-app` |
 | TypeScript? | yes/no |
@@ -112,6 +112,8 @@ A universal baseline (`.editorconfig`, `.nvmrc`, `engines.node`, `knip.json`, `.
 The table above is the JavaScript/TypeScript question list. Picking **Swift** asks only for a package name and then scaffolds a SwiftPM library — SwiftLint, Periphery and `swift test` are the standard rather than options. See the [Swift guide](./swift.md).
 
 Picking **Python** asks for a package name and whether you are building a library or a CLI, then scaffolds a uv-managed package with Ruff, mypy and pytest. See the [Python reference](../reference/python.md).
+
+Picking **Go** or **Rust** asks for a name and scaffolds a module or crate with the standard linters and CI already set. Go gets golangci-lint v2 and `go test -race`; Rust gets a pinned toolchain, clippy, `cargo test` and cargo-deny. See the [Go reference](../reference/go.md) and the [Rust reference](../reference/rust.md).
 
 Picking **Perl** writes nothing and points you at `doctor`, which runs the language-agnostic checks (CI, CodeQL, Dependabot, GitHub repo settings) and the Perl ones. There is no Perl `setup` preset. See the [Perl reference](../reference/perl.md).
 

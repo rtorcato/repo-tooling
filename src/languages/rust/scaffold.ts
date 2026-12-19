@@ -16,7 +16,7 @@ import { installAiSetup } from '../../cli/generators/agent-rules.js'
 import { generateEditorConfig } from '../../cli/generators/misc.js'
 import { writeReadmeUnlessPresent } from '../../cli/generators/readme.js'
 import { generateCodeQLWorkflow, generateDependabotConfig } from '../../cli/generators/security.js'
-import { copyPreset } from '../../cli/utils/copy-preset.js'
+import { copyPreset, presetConflict } from '../../cli/utils/copy-preset.js'
 import { LANGUAGES } from '../registry.js'
 import { LATEST_RUST, renderRustWorkflow } from './ci.js'
 import { RUST_HOOKS_DIR, installRustGitHooks } from './git-hooks.js'
@@ -191,7 +191,13 @@ export async function generateRustProject(config: ProjectConfig, targetDir: stri
 	}
 
 	await copyPreset('rust-toolchain', targetDir)
-	await copyPreset('cargo-deny', targetDir)
+	// deny.toml holds a project's own licence allow-list, bans and advisory
+	// ignores, so a customised one is kept (#1153), like Cargo.toml above.
+	if (await presetConflict('cargo-deny', targetDir)) {
+		console.error('deny.toml already exists with its own content; keeping it')
+	} else {
+		await copyPreset('cargo-deny', targetDir)
+	}
 	await ensureRustGitignore(targetDir)
 
 	await generateEditorConfig(targetDir)

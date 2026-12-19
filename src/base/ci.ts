@@ -212,6 +212,33 @@ function gateJob(ids: readonly string[], id: string): string {
           done`
 }
 
+/**
+ * The deny-list gate line the generator wrote before #1127: it fails only on
+ * `failure` and `cancelled`, so a job that never got a runner (`abandoned`)
+ * passes. Matches the whole line, any indent.
+ */
+const DENY_LIST_GATE =
+	/^([ \t]*)\[\[ " \$RESULTS " != \*" failure "\* && " \$RESULTS " != \*" cancelled "\* \]\][ \t]*$/m
+
+/** Does this workflow still carry the generated deny-list gate? */
+export function hasDenyListGate(yaml: string): boolean {
+	return DENY_LIST_GATE.test(yaml)
+}
+
+/**
+ * The workflow with just the deny-list gate line swapped for the allow-list
+ * (#1129), or null when it has none. Every other line stays as the repo wrote
+ * it: regenerating ci.yml would drop its own jobs and steps.
+ */
+export function replaceDenyListGate(yaml: string): string | null {
+	if (!hasDenyListGate(yaml)) return null
+	return yaml.replace(
+		DENY_LIST_GATE,
+		(_, indent: string) =>
+			`${indent}for result in $RESULTS; do\n${indent}  [[ $result == success || $result == skipped ]] || exit 1\n${indent}done`
+	)
+}
+
 /** Wrap language-supplied jobs in the shared workflow shell. */
 export function renderGitHubWorkflow(
 	jobs: readonly CiJob[],
@@ -261,6 +288,9 @@ on:
 jobs:
   analyze:
     name: Analyze
+    # A private repo without code scanning rejects the results upload. One that
+    # has it sets the CODEQL_ENABLED repository variable to "true".
+    if: github.event.repository.visibility == 'public' || vars.CODEQL_ENABLED == 'true'
     runs-on: ubuntu-latest
     permissions:
       actions: read
