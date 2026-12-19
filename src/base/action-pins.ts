@@ -13,7 +13,7 @@
  */
 export const PINS: Record<string, string> = {
 	'actions/checkout@v7': '3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1',
-	'actions/setup-node@v7': '949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0',
+	'actions/setup-node@v7': '8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0',
 	'pnpm/action-setup@v6': '73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1',
 	'actions/cache@v6': '55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0',
 	'actions/upload-artifact@v7': 'cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2',
