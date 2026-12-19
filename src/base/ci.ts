@@ -115,7 +115,7 @@ const CI_WORKFLOW_NAME = '🚀 CI/CD Pipeline'
  * Only then: `edited` also fires on body edits, and re-running a pipeline that
  * never reads the title over a description typo buys nothing.
  */
-const workflowHeader = (lintsTitle: boolean) => `name: ${CI_WORKFLOW_NAME}
+const workflowHeader = (lintsTitle: boolean, name: string) => `name: ${name}
 
 on:
   push:
@@ -125,10 +125,18 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: \${{ github.workflow }}-\${{ github.ref }}
+  # Group PR runs by PR number: after a merge, github.ref on a late event
+  # (a label change) is the default branch, which would cancel the push run
+  # there (rtorcato/repo-tooling#1109).
+  group: \${{ github.workflow }}-\${{ github.event.pull_request.number || github.ref }}
   # The release lives in its own workflow (rtorcato/repo-tooling#753), so a
   # newer push can only supersede CI here, never a publish.
   cancel-in-progress: true
+
+# Least privilege (rtorcato/repo-tooling#1103): no job here writes, so none
+# inherits a read/write default token. A job that needs more sets its own.
+permissions:
+  contents: read
 
 jobs:
 `
@@ -187,8 +195,8 @@ export const CHANGESET_JOB = 'changeset'
  * dropped) never touches protection again. Skipped jobs pass: `[skip ci]` skips
  * everything, and some jobs only run on some events.
  */
-function gateJob(ids: readonly string[]): string {
-	return `  ${CI_GATE_JOB}:
+function gateJob(ids: readonly string[], id: string): string {
+	return `  ${id}:
     runs-on: ubuntu-latest
     needs: [${ids.join(', ')}]
     if: always()
@@ -199,16 +207,49 @@ function gateJob(ids: readonly string[]): string {
           RESULTS: \${{ join(needs.*.result, ' ') }}
         run: |
           echo "$RESULTS"
-          [[ " $RESULTS " != *" failure "* && " $RESULTS " != *" cancelled "* ]]`
+          for result in $RESULTS; do
+            [[ $result == success || $result == skipped ]] || exit 1
+          done`
+}
+
+/**
+ * The deny-list gate line the generator wrote before #1127: it fails only on
+ * `failure` and `cancelled`, so a job that never got a runner (`abandoned`)
+ * passes. Matches the whole line, any indent.
+ */
+const DENY_LIST_GATE =
+	/^([ \t]*)\[\[ " \$RESULTS " != \*" failure "\* && " \$RESULTS " != \*" cancelled "\* \]\][ \t]*$/m
+
+/** Does this workflow still carry the generated deny-list gate? */
+export function hasDenyListGate(yaml: string): boolean {
+	return DENY_LIST_GATE.test(yaml)
+}
+
+/**
+ * The workflow with just the deny-list gate line swapped for the allow-list
+ * (#1129), or null when it has none. Every other line stays as the repo wrote
+ * it: regenerating ci.yml would drop its own jobs and steps.
+ */
+export function replaceDenyListGate(yaml: string): string | null {
+	if (!hasDenyListGate(yaml)) return null
+	return yaml.replace(
+		DENY_LIST_GATE,
+		(_, indent: string) =>
+			`${indent}for result in $RESULTS; do\n${indent}  [[ $result == success || $result == skipped ]] || exit 1\n${indent}done`
+	)
 }
 
 /** Wrap language-supplied jobs in the shared workflow shell. */
 export function renderGitHubWorkflow(
 	jobs: readonly CiJob[],
-	opts: { lintsTitle?: boolean } = {}
+	/** `name` and `gate` are for a second workflow beside ci.yml, which must not reuse either. */
+	opts: { lintsTitle?: boolean; name?: string; gate?: string } = {}
 ): string {
-	const header = workflowHeader(opts.lintsTitle ?? jobs.some((job) => job.id === 'commitlint'))
-	const gate = gateJob(['check-skip', ...jobs.map((job) => job.id)])
+	const header = workflowHeader(
+		opts.lintsTitle ?? jobs.some((job) => job.id === 'commitlint'),
+		opts.name ?? CI_WORKFLOW_NAME
+	)
+	const gate = gateJob(['check-skip', ...jobs.map((job) => job.id)], opts.gate ?? CI_GATE_JOB)
 	return pinActions(`${header}${[CHECK_SKIP_JOB, ...jobs.map(renderJob), gate].join('\n\n')}\n`)
 }
 
@@ -217,6 +258,23 @@ export function renderGitHubWorkflow(
  * here and each language module contributes its `codeqlLanguages`.
  */
 export function renderCodeQLWorkflow(languages: readonly string[]): string {
+	// Kotlin is analysed from a build, so it needs a JDK before and a build after init.
+	const compiled = languages.includes('java-kotlin')
+	const jdk = compiled
+		? `
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+`
+		: ''
+	const build = compiled
+		? `
+      - name: Build
+        uses: github/codeql-action/autobuild@v3
+`
+		: ''
 	return pinActions(`name: CodeQL
 
 on:
@@ -230,6 +288,9 @@ on:
 jobs:
   analyze:
     name: Analyze
+    # A private repo without code scanning rejects the results upload. One that
+    # has it sets the CODEQL_ENABLED repository variable to "true".
+    if: github.event.repository.visibility == 'public' || vars.CODEQL_ENABLED == 'true'
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -244,12 +305,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-
+${jdk}
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v3
         with:
           languages: \${{ matrix.language }}
-
+${build}
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v3
         with:

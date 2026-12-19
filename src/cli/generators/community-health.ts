@@ -201,7 +201,8 @@ export async function generateCommunityHealth(
 	opts: { neutral?: boolean } = {}
 ): Promise<string[]> {
 	// A repo with no language marker gets no JS tooling assumptions (#1008).
-	const neutral = opts.neutral ?? (await detectAuditLanguage(targetDir)) === 'unknown'
+	const neutral =
+		opts.neutral ?? ['unknown', 'kotlin'].includes(await detectAuditLanguage(targetDir))
 	const written: string[] = []
 	for (const { rel, content } of filesFor(neutral)) {
 		const filepath = path.join(targetDir, rel)

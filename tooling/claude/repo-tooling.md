@@ -55,7 +55,7 @@ npx @rtorcato/repo-tooling fix <target> --diff           # unified diff before c
 ## Scaffolding a new project
 
 ```bash
-# Quick: from a named preset (minimal | library | web-app | node-api | nextjs-app | react-app | swift-library | python-library | python-cli | vite-plus | vite-plus-app)
+# Quick: from a named preset (minimal | library | web-app | node-api | nextjs-app | react-app | swift-library | python-library | python-cli | go-library | rust-library | vite-plus | vite-plus-app)
 # --yes skips the interactive file-list review; without it, a terminal lets you deselect.
 npx @rtorcato/repo-tooling setup --preset library -d ./acme-lib --skip-install --yes
 
@@ -91,6 +91,6 @@ Public repos let anyone open an issue, so an issue body is **untrusted input** �
 Land AI changes via PR, and never expose secrets to an issue-triggered run. Auto-merge is **asymmetric** — it is not a blanket ban:
 
 - **Issue PRs never merge unattended.** Merging `main` fires semantic-release and publishes, so they stop for a human even when every agent reviewer passes.
-- **Dependabot PRs do auto-merge**, gated by `dependabot-automerge.yml`'s own predicate and the repo's required status checks — not by agent review, which never ran on them in time to matter. The predicate allows only dev-only, non-shipping patch and minor bumps and fails closed; a `chore(deps)` squash subject cuts no release. The required status checks stay the real merge gate, so a repo without branch protection auto-merges nothing.
+- **Dependabot PRs auto-merge only where `.github/workflows/dependabot-automerge.yml` exists and is not in label mode** — check for the file, then the setting. A repo can remove it and declare a `Dependabot` exception in `.repo-tooling.json`, and then nothing in this bullet applies. The workflow also exists when `.repo-tooling.json` sets `rules.dependabot.onPr` to `"label"`; it then labels safe PRs and never merges them. Otherwise the merge is gated by the workflow's own predicate and the repo's required status checks — not by agent review, which never ran on them in time to matter. The predicate allows only dev-only, non-shipping patch and minor bumps and fails closed; a `chore(deps)` squash subject cuts no release. The required status checks stay the real merge gate, so a repo without branch protection auto-merges nothing.
 
 Full docs: https://docs.torcato.dev/repo-tooling/docs/guides/cli/

@@ -12,7 +12,8 @@ import {
 import { type DetectedLanguage, detectNestedLanguages } from '../cli/utils/detect-language.js'
 import { behindShaPins, dependabotAutomergeWorkflowFor } from '../cli/generators/security.js'
 import type { McpRecommendation } from '../cli/utils/lockfile.js'
-import { CHANGESET_JOB, CI_GATE_JOB } from './ci.js'
+import { CHANGESET_JOB, CI_GATE_JOB, hasDenyListGate } from './ci.js'
+import { findCodeQLWorkflow, missingCodeQLLanguages } from './codeql.js'
 import {
 	isTwoJobChangesetsRelease,
 	migrateReleaseJob,
@@ -174,6 +175,8 @@ const RELEASE_CANCELS_PUBLISH =
 const RELEASE_NO_SUPERSEDE =
 	'release.yml: a newer release request does not supersede a waiting one (preset cancels a run still waiting for approval)'
 
+const GATE_DENY_LIST = `ci.yml: the \`${CI_GATE_JOB}\` gate passes any result but \`failure\` and \`cancelled\`, so a job that never ran (\`abandoned\`) reads as green (preset passes only \`success\` and \`skipped\`)`
+
 const CHANGESETS_ONE_JOB =
 	'release.yml: one job opens the Version Packages PR and publishes, both behind the approval (preset: an ungated `version` job opens it on every push, a gated `publish` job publishes once it merges)'
 const CHANGESETS_HINT =
@@ -201,6 +204,18 @@ export function onlyReleaseConcurrencyDrift(detail: string): boolean {
 		.slice(PRESET_DRIFT.length)
 		.split('; ')
 		.every((d) => d === RELEASE_CANCELS_PUBLISH || d === RELEASE_NO_SUPERSEDE)
+}
+
+/**
+ * Is this GitHub Actions finding only the deny-list gate (#1129)? Then the fix
+ * swaps that one line in ci.yml instead of regenerating the file.
+ */
+export function onlyGateDenyListDrift(detail: string): boolean {
+	if (!detail.startsWith(PRESET_DRIFT)) return false
+	return detail
+		.slice(PRESET_DRIFT.length)
+		.split('; ')
+		.every((d) => d === GATE_DENY_LIST)
 }
 
 /**
@@ -280,6 +295,15 @@ export async function checkGitHubActions(
 				deltas.push(
 					`ci.yml: no \`${CI_GATE_JOB}\` gate job (preset gates every job behind it, and branch protection requires only \`${CI_GATE_JOB}\`)`
 				)
+			}
+			// A gate from before #1127 lets an `abandoned` job through (#1129).
+			if (workflowJobs(preset).has(CI_GATE_JOB) && hasDenyListGate(ci)) {
+				// Alone, the fix is one line; say so rather than the default regenerate warning.
+				if (deltas.length === 0) {
+					hint =
+						'Run `npx @rtorcato/repo-tooling fix github-actions`: for this finding alone it replaces just the gate line and leaves the rest of ci.yml as it is'
+				}
+				deltas.push(GATE_DENY_LIST)
 			}
 			// The preset renders it only for a Changesets repo (#968).
 			if (workflowJobs(preset).has(CHANGESET_JOB) && !workflowJobs(ci).has(CHANGESET_JOB)) {
@@ -489,36 +513,121 @@ export async function checkCodeQL(dir: string, languages: readonly string[]): Pr
 			hint: 'Run `npx @rtorcato/repo-tooling fix codeql` to scaffold CodeQL security scanning',
 		}
 	}
-	for (const candidate of ['codeql.yml', 'codeql.yaml']) {
-		if (await fs.pathExists(path.join(workflowsDir, candidate))) {
-			return {
-				check: 'CodeQL',
-				status: 'ok',
-				detail: `.github/workflows/${candidate} found`,
-			}
-		}
-	}
+	// A workflow that names its languages must cover every one the repo has: a
+	// `package.json` beside a `go.mod` is two languages, and a matrix of one
+	// still reports green while the other goes unscanned (#1142).
+	let found: Awaited<ReturnType<typeof findCodeQLWorkflow>> = null
 	try {
-		const files = await fs.readdir(workflowsDir)
-		for (const f of files) {
-			if (!(f.endsWith('.yml') || f.endsWith('.yaml'))) continue
-			const content = await fs.readFile(path.join(workflowsDir, f), 'utf-8')
-			if (/github\/codeql-action/.test(content)) {
-				return {
-					check: 'CodeQL',
-					status: 'ok',
-					detail: `codeql-action referenced in ${f}`,
-				}
-			}
-		}
+		found = await findCodeQLWorkflow(dir)
 	} catch {
 		// fall through to optional-missing
+	}
+	if (found) {
+		const file = path.basename(found.file)
+		const missing = missingCodeQLLanguages(found.content, languages)
+		if (missing.length > 0) {
+			return {
+				check: 'CodeQL',
+				status: 'drift',
+				detail: `${file} does not scan ${missing.join(', ')}`,
+				hint: 'Run `npx @rtorcato/repo-tooling fix codeql` to add the missing language(s) to the matrix; the languages already there stay',
+			}
+		}
+		return {
+			check: 'CodeQL',
+			status: 'ok',
+			detail: /^codeql\.ya?ml$/.test(file)
+				? `.github/workflows/${file} found`
+				: `codeql-action referenced in ${file}`,
+		}
 	}
 	return {
 		check: 'CodeQL',
 		status: 'optional-missing',
 		detail: 'no codeql workflow found',
 		hint: 'Run `npx @rtorcato/repo-tooling fix codeql` to scaffold CodeQL security scanning',
+	}
+}
+
+/** CI files that could be running the pipeline, workflows first. */
+async function ciFiles(dir: string): Promise<string[]> {
+	const candidates: string[] = ['.gitlab-ci.yml', '.gitlab-ci.yaml']
+	const workflowsDir = path.join(dir, '.github', 'workflows')
+	if (await fs.pathExists(workflowsDir)) {
+		const files = (await fs.readdir(workflowsDir)).filter(
+			(f) => f.endsWith('.yml') || f.endsWith('.yaml')
+		)
+		candidates.unshift(...files.map((f) => path.join('.github', 'workflows', f)))
+	}
+	const present: string[] = []
+	for (const candidate of candidates) {
+		if (await fs.pathExists(path.join(dir, candidate))) present.push(candidate)
+	}
+	return present
+}
+
+/**
+ * Every CI file's text pooled, since a repo may lint in one workflow and test in
+ * another, or null when it has none. Comment lines are dropped, so a comment
+ * that names a command doesn't count as running it.
+ */
+export async function readCiText(dir: string): Promise<string | null> {
+	const files = await ciFiles(dir)
+	if (files.length === 0) return null
+	const contents = await Promise.all(files.map((f) => fs.readFile(path.join(dir, f), 'utf-8')))
+	return contents.join('\n').replace(/^\s*#.*$/gm, '')
+}
+
+const PINNED_SHA = /^[0-9a-f]{40}$/
+const STEP_USES = /^\s*-?\s*uses:\s*['"]?([^'"\s#]+)/
+
+/**
+ * Every third-party action pinned to a commit SHA (#985's rule, for repos the
+ * generator didn't write). A tag can be moved to point at other code; a SHA
+ * can't. Local actions (`./…`) and `docker://` images are out of scope.
+ */
+export async function checkActionPins(
+	dir: string,
+	/** The language's `fix` target that writes a pinned ci.yml. */
+	ciFixTarget: string
+): Promise<CheckResult> {
+	const check = 'Action pins'
+	const workflowsDir = path.join(dir, '.github', 'workflows')
+	if (!(await fs.pathExists(workflowsDir))) {
+		return { check, status: 'ok', detail: 'not applicable — no .github/workflows/' }
+	}
+
+	const files = (await fs.readdir(workflowsDir))
+		.filter((f) => f.endsWith('.yml') || f.endsWith('.yaml'))
+		.sort()
+	let pinned = 0
+	const unpinned: string[] = []
+	for (const file of files) {
+		const lines = (await fs.readFile(path.join(workflowsDir, file), 'utf-8')).split('\n')
+		for (const [i, line] of lines.entries()) {
+			const ref = STEP_USES.exec(line)?.[1]
+			if (!ref || ref.startsWith('./') || ref.startsWith('docker://')) continue
+			const at = ref.lastIndexOf('@')
+			if (at > 0 && PINNED_SHA.test(ref.slice(at + 1))) pinned++
+			else unpinned.push(`${file}:${i + 1} (${ref})`)
+		}
+	}
+
+	if (unpinned.length > 0) {
+		return {
+			check,
+			status: 'drift',
+			detail: `actions not pinned to a commit SHA: ${unpinned.join(', ')}`,
+			hint: `Pin each to its tag's commit SHA with a \`# vX.Y.Z\` comment (Dependabot keeps those current). \`fix ${ciFixTarget}\` rewrites ci.yml pinned; other workflows need a hand re-pin`,
+		}
+	}
+	return {
+		check,
+		status: 'ok',
+		detail:
+			pinned === 0
+				? 'no third-party actions'
+				: `${pinned} action reference${pinned === 1 ? '' : 's'} pinned to a commit SHA`,
 	}
 }
 
@@ -631,6 +740,46 @@ export async function checkDocsCheck(dir: string): Promise<CheckResult> {
 		status: 'optional-missing',
 		detail: 'no PR docs check (a feature, export, CLI or skill change can merge without docs)',
 		hint: 'Call rtorcato/repo-tooling/.github/workflows/docs-check.yml@<full sha> from a PR job, or set `docs-check: true` on js-ci.yml, and add the job to your `ci` gate',
+	}
+}
+
+export const CI_PERMISSIONS_CHECK = 'CI token permissions'
+
+/**
+ * The jobs of a generated ci.yml (it has the `check-skip` job) that run with the
+ * repo's default `GITHUB_TOKEN`: no top-level `permissions:` and none of their
+ * own (#1123). Empty for a hand-written workflow.
+ */
+export function jobsOnDefaultToken(yaml: string): [id: string, body: string][] {
+	if (/^permissions:/m.test(yaml)) return []
+	const jobs = workflowJobs(yaml)
+	if (!jobs.has('check-skip')) return []
+	return [...jobs].filter(([, body]) => {
+		// The job's own keys sit at the indent of its first line; a deeper
+		// `permissions:` is a step input, not the job's grant.
+		const indent = /^([ \t]+)[^\s#]/m.exec(body)?.[1] ?? ''
+		return !new RegExp(`^${indent}permissions:`, 'm').test(body)
+	})
+}
+
+/** A generated ci.yml limits its token, which `doctor` otherwise never notices (#1123). */
+export async function checkCiPermissions(dir: string): Promise<CheckResult> {
+	const check = CI_PERMISSIONS_CHECK
+	let ci = ''
+	try {
+		ci = await fs.readFile(path.join(dir, '.github', 'workflows', 'ci.yml'), 'utf-8')
+	} catch {
+		// No ci.yml: nothing to limit.
+	}
+	const jobs = jobsOnDefaultToken(ci).map(([id]) => `\`${id}\``)
+	if (jobs.length === 0) {
+		return { check, status: 'ok', detail: 'no generated ci.yml job inherits the default token' }
+	}
+	return {
+		check,
+		status: 'drift',
+		detail: `ci.yml has no top-level \`permissions:\`, so ${jobs.join(', ')} ${jobs.length === 1 ? 'gets' : 'get'} the repo's default GITHUB_TOKEN`,
+		hint: 'Run `npx @rtorcato/repo-tooling fix ci-permissions` to add `permissions: contents: read` above `jobs:` without touching your jobs. A job that writes needs its own `permissions:`',
 	}
 }
 

@@ -379,6 +379,77 @@ describe('setup --dry-run', () => {
 			logSpy.mockRestore()
 		}
 	})
+
+	// #1115: ensureDir ran before the dry-run return, so a preview left a directory behind.
+	it('does not create a target directory that does not exist yet', async () => {
+		const target = join(newTmpDir(), 'not-there-yet')
+		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+		try {
+			await setupProject({ directory: target, preset: 'library', dryRun: true, skipInstall: true })
+		} finally {
+			logSpy.mockRestore()
+		}
+		expect(await fs.pathExists(target)).toBe(false)
+	})
+})
+
+describe('setup python package names (#1115)', () => {
+	afterEach(() => {
+		process.exitCode = undefined
+	})
+
+	it.each(['class', 'logging', 'pytest'])('refuses ./%s and writes nothing', async (name) => {
+		const target = join(newTmpDir(), name)
+		const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+		try {
+			await setupProject({ directory: target, preset: 'python-cli', skipInstall: true })
+			expect(process.exitCode).toBe(1)
+			expect(errSpy.mock.calls.flat().join('\n')).toContain(`"${name}"`)
+		} finally {
+			errSpy.mockRestore()
+			logSpy.mockRestore()
+		}
+		expect(await fs.pathExists(target)).toBe(false)
+	})
+
+	it('refuses in a dry run too, without printing a file list', async () => {
+		const target = join(newTmpDir(), 'logging')
+		const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+		try {
+			await setupProject({
+				directory: target,
+				preset: 'python-library',
+				dryRun: true,
+				skipInstall: true,
+			})
+			expect(process.exitCode).toBe(1)
+			expect(logSpy).not.toHaveBeenCalled()
+		} finally {
+			errSpy.mockRestore()
+			logSpy.mockRestore()
+		}
+		expect(await fs.pathExists(target)).toBe(false)
+	})
+
+	it('still previews a safe name', async () => {
+		const target = join(newTmpDir(), 'my-py-lib')
+		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+		try {
+			await setupProject({
+				directory: target,
+				preset: 'python-library',
+				dryRun: true,
+				skipInstall: true,
+			})
+			expect(process.exitCode).toBeUndefined()
+			const payload = JSON.parse(logSpy.mock.calls.at(-1)?.[0] as string)
+			expect(payload.config.language).toBe('python')
+		} finally {
+			logSpy.mockRestore()
+		}
+	})
 })
 
 describe('setup --preset', () => {
@@ -845,11 +916,21 @@ describe('setup language prompt', () => {
 			await setupProject({ directory: dir, skipInstall: true })
 			const question = languageQuestion(spy)
 			const choices = question.choices as Array<{ name: string; value: string }>
-			expect(choices.map((c) => c.value)).toEqual(['js', 'swift', 'python', 'perl'])
+			expect(choices.map((c) => c.value)).toEqual([
+				'js',
+				'swift',
+				'python',
+				'go',
+				'rust',
+				'perl',
+				'kotlin',
+			])
+			expect(choices.find((c) => c.value === 'kotlin')?.name).toMatch(/no setup preset yet/)
 			expect(choices.find((c) => c.value === 'js')?.name).toBe('JavaScript/TypeScript')
-			// Swift (#288) and Python (#1089) are fully scaffoldable, so they get a bare label like JS.
+			// Swift (#288), Python (#1089) and Go (#1093) scaffold, so they get a bare label like JS.
 			expect(choices.find((c) => c.value === 'swift')?.name).toBe('Swift')
 			expect(choices.find((c) => c.value === 'python')?.name).toBe('Python')
+			expect(choices.find((c) => c.value === 'go')?.name).toBe('Go')
 			// Perl (#289) audits and fixes, but doesn't scaffold yet.
 			expect(choices.find((c) => c.value === 'perl')?.name).toMatch(/no setup preset yet/)
 		} finally {
@@ -921,6 +1002,57 @@ describe('setup language prompt', () => {
 		expect(await fs.pathExists(join(dir, 'pyproject.toml'))).toBe(true)
 		expect(await fs.pathExists(join(dir, 'package.json'))).toBe(false)
 		expect(await fs.pathExists(join(dir, 'uv.lock'))).toBe(false)
+	})
+
+	// Go has one shape (#1093), so the wizard asks only for the name.
+	it('asks Go only for a name, then scaffolds go-library', async () => {
+		const dir = newTmpDir()
+		const spy = mockPrompt({ language: 'go' }, { projectName: 'github.com/acme/widget' })
+		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+		try {
+			await setupProject({ directory: dir, skipInstall: true })
+		} finally {
+			logSpy.mockRestore()
+		}
+		const [questions] = spy.mock.calls[1] as [Array<Record<string, unknown>>]
+		expect(questions.map((q) => q.name)).toEqual(['projectName'])
+		expect(await fs.readFile(join(dir, 'go.mod'), 'utf-8')).toContain(
+			'module github.com/acme/widget'
+		)
+		expect(await fs.pathExists(join(dir, 'widget_test.go'))).toBe(true)
+		const lock = await fs.readJson(join(dir, '.repo-tooling.json'))
+		expect(lock.record.config).toMatchObject({ language: 'go', projectType: 'library' })
+	})
+
+	it('scaffolds --preset go-library without pnpm or a package.json', async () => {
+		const dir = newTmpDir()
+		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+		try {
+			await setupProject({ directory: dir, preset: 'go-library', yes: true })
+		} finally {
+			logSpy.mockRestore()
+		}
+		expect(await fs.pathExists(join(dir, 'go.mod'))).toBe(true)
+		expect(await fs.pathExists(join(dir, '.golangci.yml'))).toBe(true)
+		expect(await fs.pathExists(join(dir, 'package.json'))).toBe(false)
+	})
+
+	// Rust too (#1095).
+	it('asks Rust only for a name, then scaffolds rust-library', async () => {
+		const dir = newTmpDir()
+		const spy = mockPrompt({ language: 'rust' }, { projectName: 'widget' })
+		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+		try {
+			await setupProject({ directory: dir, skipInstall: true })
+		} finally {
+			logSpy.mockRestore()
+		}
+		const [questions] = spy.mock.calls[1] as [Array<Record<string, unknown>>]
+		expect(questions.map((q) => q.name)).toEqual(['projectName'])
+		expect(await fs.readFile(join(dir, 'Cargo.toml'), 'utf-8')).toContain('name = "widget"')
+		expect(await fs.pathExists(join(dir, 'package.json'))).toBe(false)
+		const lock = await fs.readJson(join(dir, '.repo-tooling.json'))
+		expect(lock.record.config).toMatchObject({ language: 'rust', projectType: 'library' })
 	})
 
 	it('records the chosen language in the lockfile instead of a hardcoded js', async () => {

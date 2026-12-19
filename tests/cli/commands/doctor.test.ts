@@ -49,6 +49,7 @@ const BASE_CHECKS = [
 	'Git hooks',
 	'Pre-push hook',
 	'GitHub Actions',
+	'CI token permissions',
 	'Dependabot',
 	'CodeQL',
 	'Reusable workflow pins',

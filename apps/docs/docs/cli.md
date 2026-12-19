@@ -16,7 +16,7 @@ npx @rtorcato/repo-tooling setup --skip-install  # skip npm/pnpm install
 
 Add `--preset <name>` to skip the wizard: `minimal`, `library`, `web-app`,
 `node-api`, `nextjs-app`, `react-app`, `swift-library`, `python-library`,
-`python-cli`, `none`, `vite-plus`, or `vite-plus-app`. `minimal` is tsconfig + Biome + Vitest and nothing else. The
+`python-cli`, `go-library`, `rust-library`, `none`, `vite-plus`, or `vite-plus-app`. `minimal` is tsconfig + Biome + Vitest and nothing else. The
 Swift preset scaffolds a SwiftPM package rather than an npm one — see the
 [Swift guide](./guides/swift.md). The two Vite+ presets are opt-in and replace Biome,
 tsup and a separate Vitest — see the [Vite+ guide](./guides/vite-plus.md).
@@ -54,6 +54,12 @@ Copies a standalone config file into the current directory without running the f
 ```bash
 npx @rtorcato/repo-tooling copy biome     # → biome.json
 npx @rtorcato/repo-tooling copy tsconfig  # → tsconfig.json
+```
+
+`copy` will not replace an existing file whose content differs from the preset: it names the file, writes nothing and exits 1. Pass `--force` to overwrite it. A file that already matches is left as is. `fix` still re-copies a drifted file, and `setup --preset rust-library` keeps an existing `deny.toml`.
+
+```bash
+npx @rtorcato/repo-tooling copy biome --force   # replace a customised biome.json
 ```
 
 Available presets: `biome`, `tsconfig`, `bun`, `nx`, `changesets`, `release-please`, `oxlint`, `claude-skill`, `claude-sync-agents`, `mcp-example`.
@@ -135,10 +141,14 @@ Some checks read live GitHub state over `gh`: branch protection, merge and secur
 | Repo baseline | `package.json`, `EditorConfig`, `VS Code extensions` (`.vscode/extensions.json`), `Git identity` (`user.email` is a real address), `Git author history`, `Community health` (`CONTRIBUTING.md`, `SECURITY.md`), `Declared exceptions` (`rules.exceptions` in `.repo-tooling.json`) |
 | Tooling presets | TypeScript, Biome, ESLint, Prettier, Oxlint, Vitest, Commitlint |
 | Automation | `Git hooks`, `Pre-push hook`, `lint-staged`, `verify script`, semantic-release, knip |
-| CI / supply chain | `GitHub Actions`, `Release token` (semantic-release needs `RELEASE_TOKEN`, with `GITHUB_TOKEN` as fallback), `npm OIDC publish`, `npm trusted publisher`, Dependabot, CodeQL, `Reusable workflow pins`, `GitLab CI` |
+| CI / supply chain | `GitHub Actions`, `Release token` (semantic-release needs `RELEASE_TOKEN`, with `GITHUB_TOKEN` as fallback), `npm OIDC publish`, `npm trusted publisher`, `CI token permissions`, Dependabot, CodeQL, `Reusable workflow pins`, `GitLab CI` |
 | Build / docs | TypeDoc, `size-limit`, `Tree-shake check` |
 | Ecosystem | Bun runtime, Turborepo / Nx, Tailwind / PostCSS |
 | GitHub (live, over `gh`) | `Branch protection`, `Merge settings`, `Workflow permissions`, `Code-scanning gate`, `Security updates`, `Release gate`, `Release environment`, `Release secrets`, `Release reviewers`, `Repository secrets`, `Milestones`, `Repository metadata` |
+
+### CI token permissions
+
+**CI token permissions** fails when a generated `ci.yml` has no top-level `permissions:` block, so its jobs run with the repo's default `GITHUB_TOKEN`, which may be read/write. It only looks at a workflow with the generated `check-skip` job, and is `ok` when every job sets its own `permissions:`. `fix ci-permissions` adds `permissions: contents: read` above `jobs:` and leaves the jobs alone. A job that writes needs its own `permissions:`; the fixer refuses when a job without one publishes, runs `git push` (with or without options such as `-C <dir>`) or reads the token. It can't see every write (a third-party action, say), so check your own jobs.
 
 ### Reusable workflow pins
 
@@ -323,12 +333,13 @@ Implementation note: the preview is computed by shadow-running the fixer in a te
 | `gitlab-ci` | `.gitlab-ci.yml` (lint/typecheck/test/build mirrored from GitHub Actions) |
 | `dependabot` | `.github/dependabot.yml` (monthly, grouped: production-minor/dev-minor/major-updates) + the `dependabot-automerge.yml` workflow — see [Dependabot strategy](./guides/dependabot-strategy.md) |
 | `renovate` | `renovate.json` (alternative to Dependabot) |
-| `codeql` | `.github/workflows/codeql.yml` (security scanning) |
+| `codeql` | `.github/workflows/codeql.yml` (security scanning). The job skips on a private repo, where the results upload is rejected without code scanning, and runs once the repo is public. A private repo that has code scanning sets the `CODEQL_ENABLED` repository variable to `true` |
+| `ci-permissions` | a top-level `permissions: contents: read` in a generated `ci.yml`, leaving its jobs as they are. Refuses when a job without its own `permissions:` publishes, runs `git push` (also `git -C <dir> push`) or reads the token |
 | `github-settings` | branch protection + auto-merge + workflow permissions + Dependabot vulnerability alerts, automated security fixes and private vulnerability reporting (the `Security updates` check) + a code-scanning branch ruleset (when CodeQL is on, the `Code-scanning gate` check) via `gh api` (mutates the remote repo). Applies [`rules.github`](./reference/repo-tooling-json.mdx#rulesgithub--the-github-settings-this-repo-should-have) when the repo declares it |
 | `milestones` | closes 100%-complete open milestones, then opens a rolling `next` one if none is left, via `gh api` (mutates the remote repo). Never deletes one. Explicit-only, and refuses to close anything when a workflow, in the working tree or on the default branch, runs on milestone close, since that publishes — see [milestone hygiene](./guides/git-flow.md#milestones) |
 | `codeowners` | `.github/CODEOWNERS` with commented examples |
 | `community-health` | `CONTRIBUTING.md`, `SECURITY.md`, PR + issue templates |
-| `lockfile` | records current tool choices in the repo-tooling lockfile |
+| `lockfile` | records current tool choices in the repo-tooling lockfile. On Go, Python, Swift and Rust the same command runs that language's own target (`go-lockfile`, `python-lockfile`, `swift-lockfile`, `rust-lockfile`). Kotlin and Perl have none, because there is no preset to record: `fix lockfile` says so and exits 1, and you write `.repo-tooling.json` by hand |
 
 **Build, bundling & monorepo**
 

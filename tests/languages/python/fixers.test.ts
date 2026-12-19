@@ -137,6 +137,27 @@ describe('python fixers', () => {
 		expect(results.find((r) => r.check === 'Pre-push hook')?.status).toBe('ok')
 	})
 
+	// uv installs the dev tools into `.venv`, which a hook never has on PATH (#1112).
+	it.each([
+		['uv.lock', ''],
+		['pyproject.toml', '[dependency-groups]\ndev = ["ruff"]\n'],
+	])('python-git-hooks goes through uv run when %s marks a uv repo', async (file, body) => {
+		const dir = newTmpDir()
+		await fs.writeFile(join(dir, file), body)
+		await fixer('python-git-hooks').run(ctx(dir))
+
+		const preCommit = await fs.readFile(join(dir, '.githooks/pre-commit'), 'utf-8')
+		expect(preCommit).toContain('uv run ruff format\nuv run ruff check --fix')
+		const prePush = await fs.readFile(join(dir, '.githooks/pre-push'), 'utf-8')
+		expect(prePush).toContain('uv run ruff check\nuv run mypy .\nuv run pytest')
+	})
+
+	it('python-git-hooks calls the tools directly in a pip repo', async () => {
+		const dir = await pythonRepo(newTmpDir())
+		await fixer('python-git-hooks').run(ctx(dir))
+		expect(await fs.readFile(join(dir, '.githooks/pre-commit'), 'utf-8')).not.toContain('uv run')
+	})
+
 	// No .git in the temp dir: an unguarded `git config` would walk up and
 	// rewrite whatever repo the tmp dir happens to sit inside.
 	it('python-git-hooks does not touch git config outside a repo', async () => {
@@ -205,5 +226,49 @@ describe('python-lockfile and uv-lock (#1089)', () => {
 	it('doctor suggests both for a Python repo', () => {
 		expect(getFixTargetForCheck('lockfile', 'python')).toBe('python-lockfile')
 		expect(getFixTargetForCheck('uv', 'python')).toBe('uv-lock')
+	})
+})
+
+describe('python-ci for a package below the repo root (#1114)', () => {
+	const file = '.github/workflows/python-packages-pylib.yml'
+
+	async function workspace() {
+		const root = newTmpDir()
+		const pkg = join(root, 'packages', 'pylib')
+		await fs.ensureDir(join(root, '.git'))
+		await fs.outputFile(join(root, '.github/workflows/ci.yml'), 'name: root\n')
+		await fs.ensureDir(join(pkg, 'tests'))
+		await pythonRepo(pkg)
+		return { root, pkg }
+	}
+	const testsStatus = async (pkg: string) =>
+		(await runDoctor(pkg)).find((r) => r.check === 'Python tests')?.status
+
+	it('writes a root workflow that works in the package, and the drift clears', async () => {
+		const { root, pkg } = await workspace()
+		expect(await testsStatus(pkg)).toBe('drift')
+
+		const { filesWritten } = await fixer('python-ci').run({ ...ctx(pkg), root })
+
+		expect(filesWritten).toEqual([join('..', '..', file)])
+		expect(await fs.pathExists(join(pkg, '.github'))).toBe(false)
+		expect(await fs.readFile(join(root, '.github/workflows/ci.yml'), 'utf-8')).toBe('name: root\n')
+		const workflow = await fs.readFile(join(root, file), 'utf-8')
+		expect(workflow).toContain('name: "Python (packages/pylib)"')
+		expect(workflow.match(/working-directory: "packages\/pylib"/g)).toHaveLength(3)
+		// Nothing may share a check name with the root ci.yml's required gate.
+		expect(workflow).not.toMatch(/^ {2}ci:/m)
+		expect(workflow).toMatch(/^ {2}python-packages-pylib:/m)
+		expect(await testsStatus(pkg)).toBe('ok')
+	})
+
+	it('leaves an edited workflow that still runs pytest alone', async () => {
+		const { root, pkg } = await workspace()
+		await fs.writeFile(join(root, file), 'run: pytest -x\n')
+
+		const { filesWritten } = await fixer('python-ci').run({ ...ctx(pkg), root })
+
+		expect(filesWritten).toEqual([])
+		expect(await fs.readFile(join(root, file), 'utf-8')).toBe('run: pytest -x\n')
 	})
 })

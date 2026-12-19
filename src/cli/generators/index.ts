@@ -2,6 +2,8 @@ import fs from '../../base/safe-fs.js'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { generatePythonProject } from '../../languages/python/scaffold.js'
+import { generateGoProject } from '../../languages/go/scaffold.js'
+import { generateRustProject } from '../../languages/rust/scaffold.js'
 import { generateSwiftProject } from '../../languages/swift/scaffold.js'
 import type { ProjectConfig } from '../commands/setup.js'
 import { installAiSetup } from './agent-rules.js'
@@ -49,6 +51,16 @@ export async function generateConfigs(
 	// is defined by not having.
 	if (config.language === 'swift') {
 		return generateSwiftProject(config, targetDir)
+	}
+
+	// Go too (#1093): a module has no package.json either.
+	if (config.language === 'go') {
+		return generateGoProject(config, targetDir)
+	}
+
+	// And Rust (#1095).
+	if (config.language === 'rust') {
+		return generateRustProject(config, targetDir)
 	}
 
 	// Decided before anything below writes into src/ (tailwind does), so a repo

@@ -1,5 +1,58 @@
 # @rtorcato/repo-tooling
 
+## 6.10.0
+
+### Minor Changes
+
+- bbac381: Partial Rust support (#1095). A repo with a root `Cargo.toml` is detected as Rust, except a JS app (a `package.json` that ships an entry point or depends on an app framework), which stays JS and gets a `cargo` Dependabot entry beside `npm`. `doctor` checks for `rust-toolchain.toml`, `deny.toml`, `target/` in `.gitignore`, CI running `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` and `cargo deny`, SHA-pinned actions and git hooks; Dependabot expects `cargo`, `rust-toolchain` and `github-actions` entries and CodeQL scans `rust`. `fix` gains `rust-toolchain`, `cargo-deny`, `rust-gitignore`, `rust-git-hooks`, `rust-ci`, `rust-gitlab-ci` and `rust-lockfile`, and `setup --preset rust-library` scaffolds a crate with all of it.
+
+## 6.9.0
+
+### Minor Changes
+
+- 4242a78: Kotlin / Android (Gradle) language module (#1090), detected from `settings.gradle.kts` / `build.gradle.kts`. `doctor` checks the Gradle wrapper and its distribution checksum, the version catalog, ktlint, detekt, `.gitignore` and CI on JDK 21 with `gradle/actions/setup-gradle`; `fix` adds `kotlin-gitignore`, `kotlin-ci` and `kotlin-gitlab-ci`. Dependabot covers `gradle` and CodeQL scans `java-kotlin`. No `setup` preset yet. A repo declaring `"language": "none"` is unchanged.
+
+### Patch Changes
+
+- a614f98: `doctor` now flags a generated `ci.yml` that has no top-level `permissions:` (`CI token permissions`, reported as drift). `fix ci-permissions` adds `permissions: contents: read` in place without regenerating the workflow. A custom job that writes with the inherited token needs its own `permissions:`.
+- 2bfb39d: Go edge cases (#1102, #1136):
+  
+  - A JS app with a Go backend (an app framework in `package.json` beside `go.mod`) is audited as JS again, and `language: "js"` or `"go"` in `.repo-tooling.json` settles the choice.
+  - Dependabot covers both `npm` and `gomod` on a repo with both manifests.
+  - The generated Go lint job runs on the `go.mod` release when it is newer than the latest one repo-tooling knows.
+  - `go-library` no longer names a package `v2`, `main` or a Go keyword.
+
+## 6.8.0
+
+### Minor Changes
+
+- 672d110: `buildCode` from `@rtorcato/repo-tooling/esbuild` sets `outbase` to `src` when every entry point is inside it, so a package with one subpath entry builds `src/foo/index.ts` to `dist/foo/index.js`, not `dist/index.js` (#1094). Output paths change only for builds whose entry points all sit in the same folder below `src/`; pass `{ outbase: 'src/foo' }` to keep the old layout. The `options` argument, already in the types, now takes effect.
+- c989715: Partial Go support (#1093). A repo with a root `go.mod` is detected as Go. `doctor` checks the module (`module` path and `go` directive), a golangci-lint v2 config, the Go `.gitignore` entries, `_test.go` files, CI running `go vet`, golangci-lint and `go test -race`, SHA-pinned actions, and git hooks; Dependabot expects a `gomod` block and CodeQL scans `go`. `fix` gains `golangci-lint`, `go-gitignore`, `go-git-hooks`, `go-ci`, `go-gitlab-ci` and `go-lockfile`, and `setup --preset go-library` scaffolds a Go module with all of it.
+- 0c8c5f5: First-class Python support (#1089). `setup --preset python-library` and `python-cli` scaffold a uv-managed package: PEP 621 `pyproject.toml` with a uv dev group, a `src/` layout, Ruff, mypy and pytest configs, CI that installs with `uv sync --locked` and runs every tool through `uv run`, Dependabot on the `uv` ecosystem, CodeQL, git hooks and the AI agent files. `uv.lock` is written when uv is on `PATH`. `doctor` gains `uv` and `Python dev tools` checks and audits a Python package nested in a pnpm workspace (`Python (<dir>)`), with Dependabot `uv`/`pip` blocks for it; `fix` gains `uv-lock` and `python-lockfile`. An existing pip-based repo keeps its pip CI flow.
+
+### Patch Changes
+
+- 971e187: The generated `ci` gate now passes only when every needed job is `success` or `skipped`. Before, a job that was never assigned a runner reported `abandoned` in `needs` and the required check went green.
+  
+  **Existing workflows need a hand edit.** `fix github-actions` does not rewrite a `ci.yml` you already have, and `doctor` does not flag the old gate. In the `ci` job of `.github/workflows/ci.yml`, replace this line:
+  
+  ```sh
+  [[ " $RESULTS " != *" failure "* && " $RESULTS " != *" cancelled "* ]]
+  ```
+  
+  with:
+  
+  ```sh
+  for result in $RESULTS; do
+    [[ $result == success || $result == skipped ]] || exit 1
+  done
+  ```
+- 299bf34: Generated CI workflows (every language) now set a top-level `permissions: contents: read`, so no job inherits a read/write default `GITHUB_TOKEN`. An existing `ci.yml` picks it up when `fix github-actions` regenerates it; `doctor` does not flag its absence.
+- ea42556: `fix agents-md` (and `fix ai`, the Cursor and Copilot rules, and Python `setup` presets) now writes Python guidance into a Python repo instead of the TS/JS block.
+- 9159f5d: Running a Python preset over an existing `pyproject.toml` now writes CI that can run: missing dev tools (ruff, mypy, pytest) are added to the `dev` dependency group, and a repo with no tests gets a placeholder. A requirements-file or Poetry repo keeps the pip flow (#1113).
+- ca4ab02: Python git hooks run their tools through `uv run` in a uv-managed repo, so a fresh `python-library` or `python-cli` scaffold can commit and push without activating `.venv` (#1112).
+- 9e805ee: `setup` (Python presets) and `fix uv-lock` now refuse to run `uv lock` when `uv.lock` is a symlink that resolves outside the repository, instead of letting `uv` write through it.
+
 ## 6.7.4
 
 ### Patch Changes

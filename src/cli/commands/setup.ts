@@ -12,6 +12,7 @@ import {
 	npmPublishGuide,
 } from '../../languages/js/npm-trust.js'
 import { LANGUAGES, type LanguageModule } from '../../languages/registry.js'
+import { pythonNameProblem } from '../../languages/python/scaffold.js'
 import { generateConfigs } from '../generators/index.js'
 import { detectPnpmVersion } from '../generators/misc.js'
 import { detectLanguage } from '../utils/detect-language.js'
@@ -37,7 +38,7 @@ export interface ProjectConfig {
 	 * `none` is a repo with no language stack (shell, Docker, docs): setup writes
 	 * only this file, so the repo can declare `rules` (#1010).
 	 */
-	language?: 'js' | 'swift' | 'perl' | 'python' | 'none'
+	language?: 'js' | 'swift' | 'perl' | 'python' | 'go' | 'kotlin' | 'rust' | 'none'
 	/** `cli` is Python-only: a package that also installs a command (#1089). */
 	projectType: 'library' | 'web-app' | 'node-api' | 'nextjs-app' | 'react-app' | 'cli'
 	typescript: {
@@ -289,7 +290,9 @@ export async function setupProject(options: SetupOptions) {
 	try {
 		// A scaffold into an existing clone must not write through its committed symlinks (#908).
 		setWriteRoot((await gitRoot(targetDir)) ?? targetDir)
-		await fs.ensureDir(targetDir)
+		// The wizard reads the directory while it asks. A dry run writes nothing, not
+		// even the target directory, and a refused name leaves none behind (#1115).
+		if (interactive && !dryRun) await fs.ensureDir(targetDir)
 		const config = await resolveConfig(options)
 		// The language picker bails out for a language whose module hasn't landed
 		// yet. It has already explained why — scaffolding a JS project into a Swift
@@ -297,6 +300,26 @@ export async function setupProject(options: SetupOptions) {
 		if (config === null) return
 		// Also covers --config and the Swift wizard, which never ask.
 		if (options.aiSetup === false) config.aiSetup = false
+		// `--config` can name a language with no scaffolder; falling through would
+		// write a package.json into a Gradle repo.
+		if (config.language === 'kotlin') return explainNotScaffoldable(LANGUAGES.kotlin)
+		// A name Python cannot import, or that clashes with the stdlib or the
+		// scaffold's own tools, scaffolds a broken package (#1115). Checked before
+		// the dry-run output too, so the preview doesn't promise what a run refuses.
+		if (config.language === 'python') {
+			const problem = pythonNameProblem(config.projectName)
+			if (problem) {
+				console.error(
+					chalk.red(`\n❌ Cannot scaffold a Python package named "${config.projectName}".`)
+				)
+				console.error(chalk.gray(`   ${problem}.`))
+				console.error(
+					chalk.gray('   Pick another name (rename the directory, or set projectName).\n')
+				)
+				process.exitCode = 1
+				return
+			}
+		}
 
 		if (dryRun) {
 			const files = computeFileList(config)
@@ -310,6 +333,8 @@ export async function setupProject(options: SetupOptions) {
 			)
 			return
 		}
+
+		await fs.ensureDir(targetDir)
 
 		// A repo with no language stack gets the lockfile and nothing else (#1010):
 		// no package.json, hooks or install. It exists so `rules` have a home.
@@ -330,12 +355,15 @@ export async function setupProject(options: SetupOptions) {
 					? `Swift ${config.projectType}`
 					: config.language === 'python'
 						? `Python ${config.projectType}`
-						: config.projectType
+						: config.language === 'go'
+							? `Go ${config.projectType}`
+							: config.language === 'rust'
+								? `Rust ${config.projectType}`
+								: config.projectType
 			console.log(chalk.cyan(`\n🛠️  Scaffolding ${shape} in ${targetDir}\n`))
 		}
-		// Swift and Python have their own toolchains; pnpm is for the JS path only.
-		const install =
-			!options.skipInstall && config.language !== 'swift' && config.language !== 'python'
+		// Swift, Python, Go and Rust have their own toolchains; pnpm is for the JS path only.
+		const install = !options.skipInstall && !nativeToolchain(config)
 		// Check before writing a file, so a missing pnpm leaves nothing half-done (#825).
 		if (install && !detectPnpmVersion()) {
 			console.error(chalk.red('\n❌ pnpm is not on PATH, and setup installs with it.'))
@@ -350,13 +378,29 @@ export async function setupProject(options: SetupOptions) {
 
 		const generated = await generateConfigs(config, targetDir, { skipInstall: options.skipInstall })
 		await writeLockfile(targetDir, config)
-		if (config.language === 'python' && generated && !generated.locked) {
-			console.log(
-				chalk.yellow(
-					'\n⚠️  uv.lock was not generated (uv is missing, or setup ran with --skip-install). ' +
-						'Install uv, run `uv sync`, and commit uv.lock — CI installs with `uv sync --locked`.'
+		if (config.language === 'python' && generated && 'devToolsAdded' in generated) {
+			if (generated.devToolsAdded.length > 0) {
+				console.log(
+					chalk.cyan(
+						`\nℹ️  Added ${generated.devToolsAdded.join(', ')} to the dev group in pyproject.toml — CI runs them.`
+					)
 				)
-			)
+			}
+			if (!generated.uv) {
+				console.log(
+					chalk.yellow(
+						'\n⚠️  Kept the pip flow: uv cannot take over this pyproject.toml ' +
+							'(no [project] table, Poetry, or requirements files). CI installs with pip.'
+					)
+				)
+			} else if (!generated.locked) {
+				console.log(
+					chalk.yellow(
+						'\n⚠️  uv.lock is missing or out of date (uv is missing, or setup ran with --skip-install). ' +
+							'Install uv, run `uv sync`, and commit uv.lock — CI installs with `uv sync --locked`.'
+					)
+				)
+			}
 		}
 
 		// Both steps shell out to pnpm. A Swift package has no dependencies to
@@ -378,7 +422,7 @@ export async function setupProject(options: SetupOptions) {
 			// passes its own `pnpm check` out of the box (templates are written by
 			// hand and don't match biome/prettier whitespace).
 			await formatGeneratedFiles(config, targetDir)
-		} else if (config.language !== 'swift' && config.language !== 'python') {
+		} else if (!nativeToolchain(config)) {
 			// Formatting needs the installed formatter, so it was skipped above and
 			// `pnpm check` fails until it runs (#821).
 			const format =
@@ -415,7 +459,12 @@ export async function setupProject(options: SetupOptions) {
  * auditable before it's scaffoldable (Swift was, between #286 and #288). Both
  * the picker label and the gate below read from here, so the two can't drift.
  */
-const SCAFFOLDABLE: ReadonlyArray<LanguageModule['id']> = ['js', 'swift', 'python']
+const SCAFFOLDABLE: ReadonlyArray<LanguageModule['id']> = ['js', 'swift', 'python', 'go', 'rust']
+
+/** A language with its own toolchain: no pnpm install, no JS formatter, no npm publish. */
+function nativeToolchain(config: ProjectConfig): boolean {
+	return ['swift', 'python', 'go', 'rust'].includes(config.language ?? 'js')
+}
 
 /**
  * Ask which language this repo is, defaulting to whatever the target dir looks
@@ -506,6 +555,35 @@ async function promptForConfig(
 		return buildPresetConfig('swift-library', projectName)
 	}
 
+	// Go, for the same reason: one shape (`go-library`), so only the name is asked.
+	// A full import path (`github.com/acme/thing`) becomes the module path.
+	if (language.id === 'go') {
+		const { projectName } = await inquirer.prompt([
+			{
+				type: 'input',
+				name: 'projectName',
+				message: '📦 What is your module name (or full module path)?',
+				default: path.basename(targetDir),
+				validate: (input: string) => input.trim().length > 0 || 'Module name is required',
+			},
+		])
+		return buildPresetConfig('go-library', projectName)
+	}
+
+	// Rust has one shape too (`rust-library`).
+	if (language.id === 'rust') {
+		const { projectName } = await inquirer.prompt([
+			{
+				type: 'input',
+				name: 'projectName',
+				message: '📦 What is your crate name?',
+				default: path.basename(targetDir),
+				validate: (input: string) => input.trim().length > 0 || 'Crate name is required',
+			},
+		])
+		return buildPresetConfig('rust-library', projectName)
+	}
+
 	// Python: the name and one real choice — a plain library or one that also
 	// installs a command. Ruff, mypy, pytest and uv are the standard, not options.
 	if (language.id === 'python') {
@@ -515,7 +593,10 @@ async function promptForConfig(
 				name: 'projectName',
 				message: '📦 What is your package name?',
 				default: path.basename(targetDir),
-				validate: (input: string) => input.trim().length > 0 || 'Package name is required',
+				validate: (input: string) =>
+					input.trim().length === 0
+						? 'Package name is required'
+						: (pythonNameProblem(input) ?? true),
 			},
 			{
 				type: 'select',
@@ -860,12 +941,7 @@ async function promptForConfig(
  * The generated job always declares `environment: release` (#785).
  */
 export function npmPublishFor(config: ProjectConfig): NpmPublishGuide | null {
-	if (
-		config.language === 'swift' ||
-		config.language === 'python' ||
-		config.projectType !== 'library' ||
-		!config.semanticRelease
-	)
+	if (nativeToolchain(config) || config.projectType !== 'library' || !config.semanticRelease)
 		return null
 	return npmPublishGuide({
 		name: config.projectName,
@@ -906,6 +982,21 @@ async function showNextSteps(config: ProjectConfig, targetDir: string) {
 			'🧪 Run tests with: uv run pytest',
 			'🔍 Lint and format with: uv run ruff check --fix && uv run ruff format',
 			'🔎 Type-check with: uv run mypy .',
+			'🪝 Enable the git hooks once per clone: git config core.hooksPath .githooks'
+		)
+	} else if (config.language === 'go') {
+		steps.push(
+			'🧪 Run tests with: go test -race ./...',
+			'🔍 Lint with: golangci-lint run (format with: gofmt -w .)',
+			'📦 Install golangci-lint v2 with: brew install golangci-lint',
+			'🏷️  Set the real module path if it is a placeholder: go mod edit -module github.com/OWNER/REPO',
+			'🪝 Enable the git hooks once per clone: git config core.hooksPath .githooks'
+		)
+	} else if (config.language === 'rust') {
+		steps.push(
+			'🧪 Run tests with: cargo test (the first build writes Cargo.lock; commit it)',
+			'🔍 Lint with: cargo clippy --all-targets -- -D warnings (format with: cargo fmt)',
+			'📦 Install cargo-deny with: cargo install --locked cargo-deny',
 			'🪝 Enable the git hooks once per clone: git config core.hooksPath .githooks'
 		)
 	} else {
@@ -972,7 +1063,7 @@ function collectSkippedFixSuggestions(config: ProjectConfig): string[] {
 	// Every suggestion below is a JS fix target (husky, biome, vitest…). On a
 	// Swift repo they'd all be wrong — `fix` doesn't even offer them there — so
 	// the Swift scaffold gets only the doctor line at the end.
-	if (config.language === 'swift' || config.language === 'python') {
+	if (nativeToolchain(config)) {
 		return ['Run `npx @rtorcato/repo-tooling doctor` any time to audit drift']
 	}
 	if (!config.gitHooks) {

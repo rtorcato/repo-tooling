@@ -48,6 +48,8 @@ describe('detectLanguage', () => {
 		['dist.ini', 'perl'],
 		['pyproject.toml', 'python'],
 		['setup.py', 'python'],
+		['go.mod', 'go'],
+		['Cargo.toml', 'rust'],
 	])('resolves %s to %s', async (marker, expected) => {
 		const dir = newTmpDir()
 		await fs.writeFile(join(dir, marker), '')
@@ -66,6 +68,67 @@ describe('detectLanguage', () => {
 		await fs.writeJson(join(dir, 'package.json'), { private: true, scripts: { docs: 'x' } })
 		await fs.writeFile(join(dir, 'Package.swift'), '')
 		expect(await detectLanguage(dir)).toBe('swift')
+	})
+
+	it('prefers go over a tooling-only package.json (#1093)', async () => {
+		const dir = newTmpDir()
+		await fs.writeJson(join(dir, 'package.json'), { private: true, scripts: { docs: 'x' } })
+		await fs.writeFile(join(dir, 'go.mod'), 'module example.com/x\n\ngo 1.26.0\n')
+		expect(await detectLanguage(dir)).toBe('go')
+	})
+
+	it('prefers rust over a tooling-only package.json (#1095)', async () => {
+		const dir = newTmpDir()
+		await fs.writeJson(join(dir, 'package.json'), { private: true })
+		await fs.writeFile(join(dir, 'Cargo.toml'), '[workspace]\n')
+		expect(await detectLanguage(dir)).toBe('rust')
+	})
+
+	it('keeps js when package.json ships JS next to go.mod', async () => {
+		const dir = newTmpDir()
+		await fs.writeJson(join(dir, 'package.json'), { main: './index.js' })
+		await fs.writeFile(join(dir, 'go.mod'), 'module example.com/x\n')
+		expect(await detectLanguage(dir)).toBe('js')
+	})
+
+	// #1102: a private Vite or Next app has no entry point either.
+	it.each([
+		['dependencies', 'next'],
+		['devDependencies', 'vite'],
+	])('keeps js when %s has %s next to go.mod', async (field, name) => {
+		const dir = newTmpDir()
+		await fs.writeJson(join(dir, 'package.json'), { private: true, [field]: { [name]: '1' } })
+		await fs.writeFile(join(dir, 'go.mod'), 'module example.com/x\n')
+		expect(await detectLanguage(dir)).toBe('js')
+	})
+
+	it.each([
+		['js', {}],
+		['go', { dependencies: { next: '1' } }],
+	])('lets a declared %s settle package.json + go.mod', async (language, pkg) => {
+		const dir = newTmpDir()
+		await fs.writeJson(join(dir, 'package.json'), pkg)
+		await fs.writeFile(join(dir, 'go.mod'), 'module example.com/x\n')
+		await fs.writeJson(join(dir, '.repo-tooling.json'), { record: { config: { language } } })
+		expect(await detectLanguage(dir)).toBe(language)
+	})
+
+	it('keeps js when an app framework sits next to Cargo.toml', async () => {
+		const dir = newTmpDir()
+		await fs.writeJson(join(dir, 'package.json'), { private: true, devDependencies: { vite: '1' } })
+		await fs.writeFile(join(dir, 'Cargo.toml'), '[package]\n')
+		expect(await detectLanguage(dir)).toBe('js')
+		await fs.writeJson(join(dir, '.repo-tooling.json'), {
+			record: { config: { language: 'rust' } },
+		})
+		expect(await detectLanguage(dir)).toBe('rust')
+	})
+
+	it('ignores a declared js with no package.json', async () => {
+		const dir = newTmpDir()
+		await fs.writeFile(join(dir, 'go.mod'), 'module example.com/x\n')
+		await fs.writeJson(join(dir, '.repo-tooling.json'), { config: { language: 'js' } })
+		expect(await detectLanguage(dir)).toBe('go')
 	})
 
 	it.each(['main', 'exports', 'bin'])(

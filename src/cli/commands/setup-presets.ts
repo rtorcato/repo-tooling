@@ -1,4 +1,6 @@
+import { goFileList } from '../../languages/go/scaffold.js'
 import { pythonFileList } from '../../languages/python/scaffold.js'
+import { rustFileList } from '../../languages/rust/scaffold.js'
 import { swiftFileList } from '../../languages/swift/scaffold.js'
 import { BIOME_CONFIG } from '../generators/linting.js'
 import { starterFiles } from '../generators/starter.js'
@@ -14,6 +16,8 @@ export type PresetName =
 	| 'swift-library'
 	| 'python-library'
 	| 'python-cli'
+	| 'go-library'
+	| 'rust-library'
 	| 'none'
 	| 'vite-plus'
 	| 'vite-plus-app'
@@ -28,6 +32,8 @@ export const PRESET_NAMES: readonly PresetName[] = [
 	'swift-library',
 	'python-library',
 	'python-cli',
+	'go-library',
+	'rust-library',
 	'none',
 	'vite-plus',
 	'vite-plus-app',
@@ -200,6 +206,49 @@ export function buildPresetConfig(name: PresetName, projectName: string): Projec
 				badges: false,
 				aiSetup: true,
 			}
+		// A Go module (#1093). Not spread from BASE, for the Swift reason: every
+		// field there names a JS tool. golangci-lint, gofmt, `go vet` and
+		// `go test -race` are wired unconditionally by the Go scaffolder.
+		case 'go-library':
+			return {
+				projectName,
+				language: 'go',
+				projectType: 'library',
+				typescript: { enabled: false, config: 'base' },
+				linting: { tool: 'none' },
+				formatting: { tool: 'none' },
+				testing: { framework: 'none' },
+				// `.githooks/` plus `core.hooksPath`; no Husky (an npm package).
+				gitHooks: true,
+				// commitlint needs node on PATH, which a Go repo can't assume.
+				commitLint: false,
+				// A Go module releases by pushing a semver tag; nothing to automate.
+				semanticRelease: false,
+				securityAutomation: true,
+				bundler: 'none',
+				// Badge URLs are derived from package.json.
+				badges: false,
+				aiSetup: true,
+			}
+		// A Rust library (#1095). Not spread from BASE, for the same reason as Go:
+		// rustfmt, Clippy, `cargo test` and cargo-deny are wired unconditionally.
+		case 'rust-library':
+			return {
+				projectName,
+				language: 'rust',
+				projectType: 'library',
+				typescript: { enabled: false, config: 'base' },
+				linting: { tool: 'none' },
+				formatting: { tool: 'none' },
+				testing: { framework: 'none' },
+				gitHooks: true,
+				commitLint: false,
+				semanticRelease: false,
+				securityAutomation: true,
+				bundler: 'none',
+				badges: false,
+				aiSetup: true,
+			}
 		// A repo with no language stack: shell, Docker, docs (#1010). Only
 		// `.repo-tooling.json` is written, so every JS-shaped field is "off". They are
 		// set because ProjectConfig requires them and the lockfile records them.
@@ -257,7 +306,10 @@ export const CONFIG_SCHEMA = {
 	],
 	properties: {
 		projectName: { type: 'string', minLength: 1 },
-		language: { type: 'string', enum: ['js', 'swift', 'perl', 'python', 'none'] },
+		language: {
+			type: 'string',
+			enum: ['js', 'swift', 'perl', 'python', 'go', 'kotlin', 'rust', 'none'],
+		},
 		projectType: {
 			type: 'string',
 			enum: ['library', 'web-app', 'node-api', 'nextjs-app', 'react-app', 'cli'],
@@ -416,6 +468,8 @@ export function computeFileList(config: ProjectConfig): string[] {
 	// of this one condition by condition.
 	if (config.language === 'swift') return swiftFileList(config)
 	if (config.language === 'python') return pythonFileList(config)
+	if (config.language === 'go') return goFileList(config)
+	if (config.language === 'rust') return rustFileList(config)
 	// `none` writes the lockfile alone (#1010).
 	if (config.language === 'none') return ['.repo-tooling.json']
 

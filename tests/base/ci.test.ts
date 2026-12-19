@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
 	type CiJob,
@@ -5,6 +7,7 @@ import {
 	renderGitHubWorkflow,
 	renderGitLabCI,
 } from '../../src/base/ci.js'
+import { declaredCodeQLLanguages } from '../../src/base/codeql.js'
 
 // The point of the skeleton (#283) is that it carries no Node in it. These tests
 // drive it with Swift-shaped steps — if a `setup-node` or `pnpm` ever leaks back
@@ -23,6 +26,12 @@ describe('renderGitHubWorkflow', () => {
 		const yaml = renderGitHubWorkflow([SWIFT_JOB])
 		expect(yaml).not.toMatch(/setup-node|pnpm|npm|node_modules/)
 		expect(yaml).toContain('run: swift test')
+	})
+
+	it('defaults the token to read-only at the top level (#1103)', () => {
+		// Without it every job inherits the repo default, which can be read/write.
+		const yaml = renderGitHubWorkflow([SWIFT_JOB])
+		expect(yaml).toMatch(/\npermissions:\n {2}contents: read\n\njobs:\n/)
 	})
 
 	it('appends check-skip to every job and gates on the skip output', () => {
@@ -58,7 +67,7 @@ describe('renderGitHubWorkflow', () => {
 			SWIFT_JOB,
 		])
 		expect(yaml).not.toMatch(/\n\n\n/)
-		expect(yaml.endsWith('cancelled "* ]]\n')).toBe(true)
+		expect(yaml.endsWith('done\n')).toBe(true)
 	})
 
 	it('ends with a `ci` gate that needs every job and runs even when one fails (#816)', () => {
@@ -71,7 +80,24 @@ describe('renderGitHubWorkflow', () => {
 		expect(gate).toContain('if: always()')
 		// Not skip-guarded: a skipped required check would pass a red run.
 		expect(gate).not.toContain('should-skip')
-		expect(gate).toContain('[[ " $RESULTS " != *" failure "* && " $RESULTS " != *" cancelled "* ]]')
+	})
+
+	// Run the gate's real script: an `abandoned` job (no runner was ever assigned)
+	// is neither `failure` nor `cancelled`, so only an allow-list catches it (#1105).
+	it.each([
+		['the rendered gate', renderGitHubWorkflow([{ id: 'build', steps: '      - run: a' }])],
+		["this repo's gate", readFileSync('.github/workflows/ci.yml', 'utf8')],
+	])('%s passes only success and skipped results', (_, yaml) => {
+		const gate = yaml.slice(yaml.indexOf('\n  ci:\n'))
+		const script = gate.slice(gate.indexOf('run: |\n') + 'run: |\n'.length)
+		const passes = (results: string) =>
+			spawnSync('bash', ['-e', '-c', script], { env: { ...process.env, RESULTS: results } })
+				.status === 0
+
+		expect(passes('success skipped success')).toBe(true)
+		for (const bad of ['failure', 'cancelled', 'abandoned', 'timed_out']) {
+			expect(passes(`success ${bad} skipped`), bad).toBe(false)
+		}
 	})
 })
 
@@ -81,6 +107,14 @@ describe('renderCodeQLWorkflow', () => {
 		expect(renderCodeQLWorkflow(['javascript-typescript', 'python'])).toContain(
 			'language: [javascript-typescript, python]'
 		)
+	})
+
+	it('skips a private repo unless it opts in, keeping the matrix readable (#1171)', () => {
+		const workflow = renderCodeQLWorkflow(['go'])
+		expect(workflow).toContain(
+			"    if: github.event.repository.visibility == 'public' || vars.CODEQL_ENABLED == 'true'\n"
+		)
+		expect(declaredCodeQLLanguages(workflow)).toEqual(['go'])
 	})
 })
 

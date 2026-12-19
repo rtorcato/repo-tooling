@@ -32,7 +32,7 @@ npx @rtorcato/repo-tooling setup --config-schema > project-config.schema.json
 npx @rtorcato/repo-tooling setup --preset library --dry-run
 ```
 
-Available presets: `minimal`, `library`, `web-app`, `node-api`, `nextjs-app`, `react-app`, `swift-library`, `python-library`, `python-cli`, `none`, `vite-plus`, `vite-plus-app`.
+Available presets: `minimal`, `library`, `web-app`, `node-api`, `nextjs-app`, `react-app`, `swift-library`, `python-library`, `python-cli`, `go-library`, `rust-library`, `none`, `vite-plus`, `vite-plus-app`.
 
 `minimal` is tsconfig + Biome + Vitest and nothing else. Pass `--yes` whenever a
 human might be at the terminal: without it, `--preset` prints its file list and
@@ -40,6 +40,10 @@ opens a deselection prompt. A piped or redirected stream is treated as CI and
 never prompts.
 
 `swift-library` scaffolds a SwiftPM package — no `package.json`, no install step, and the file list is entirely different. See the [Swift guide](./swift.md).
+
+`go-library` scaffolds a Go module (`go.mod`, golangci-lint v2, CI with `go test -race`, Dependabot `gomod`), also without pnpm. See [Go](../reference/go.md).
+
+`rust-library` scaffolds a Rust crate (`Cargo.toml`, `rust-toolchain.toml`, `deny.toml`, CI with `cargo clippy -D warnings`, `cargo test` and `cargo deny`, Dependabot `cargo`), also without pnpm. See [Rust](../reference/rust.md).
 
 `python-library` and `python-cli` scaffold a uv-managed Python package (`pyproject.toml`, `src/` layout, Ruff, mypy, pytest, CI, Dependabot) — no `package.json`, and no pnpm. When uv is on `PATH` and `--skip-install` is absent they also write `uv.lock`; otherwise the output says so. See [Python](../reference/python.md).
 
@@ -157,7 +161,7 @@ npx @rtorcato/repo-tooling list --json
 
 ```bash
 # 1. Decide the project type (or read from existing pkg deps)
-PRESET=library  # or minimal, web-app, node-api, nextjs-app, react-app, swift-library, python-library, python-cli
+PRESET=library  # or minimal, web-app, node-api, nextjs-app, react-app, swift-library, python-library, python-cli, go-library, rust-library
 
 # 2. Preview
 npx @rtorcato/repo-tooling setup --preset $PRESET --dry-run

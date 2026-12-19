@@ -9,7 +9,9 @@ import {
 	generatePythonProject,
 	pythonDistName,
 	pythonFileList,
+	pythonNameProblem,
 	pythonPackageName,
+	withDevTools,
 } from '../../../src/languages/python/scaffold.js'
 import { useTmpDir } from '../../helpers/tmp-dir.js'
 
@@ -24,6 +26,33 @@ async function scaffold(
 	await generatePythonProject(buildPresetConfig(preset, name), dir)
 	return dir
 }
+
+describe('pythonNameProblem', () => {
+	it.each(['class', 'import', 'async', '@org/lambda'])('rejects the keyword %s', (name) => {
+		expect(pythonNameProblem(name)).toMatch(/keyword/)
+	})
+
+	it.each(['logging', 'test', 'json', 'Types', 'asyncio', 'distutils'])(
+		'rejects the stdlib module %s',
+		(name) => {
+			expect(pythonNameProblem(name)).toMatch(/standard-library/)
+		}
+	)
+
+	it.each(['pytest', 'ruff', 'mypy', 'hatchling', 'Ruff'])(
+		'rejects the scaffold tool %s',
+		(name) => {
+			expect(pythonNameProblem(name)).toMatch(/depend on itself/)
+		}
+	)
+
+	it.each(['my-py-lib', '@org/acme-kit', 'logging-utils', 'pytest-helpers', '2fa-kit', '---'])(
+		'accepts %s',
+		(name) => {
+			expect(pythonNameProblem(name)).toBeNull()
+		}
+	)
+})
 
 describe('pythonPackageName', () => {
 	it('snake-cases a hyphenated repo name', () => {
@@ -167,14 +196,82 @@ describe('generatePythonProject', () => {
 		expect((await runPythonChecks(dir)).every((r) => r.status === 'ok')).toBe(true)
 	})
 
-	it('leaves an existing pyproject.toml and its package untouched', async () => {
+	const legacy = '[project]\nname = "legacy"\nversion = "9.9.9"\nrequires-python = ">=3.11"\n'
+	const preset = () => buildPresetConfig('python-library', 'other-name')
+
+	// CI runs `uv run ruff`, so the tools have to be in the group `uv sync` installs (#1113).
+	it('adds only the dev group to an existing pyproject.toml, and no package', async () => {
 		const dir = newTmpDir()
-		const original = '[project]\nname = "legacy"\nversion = "9.9.9"\nrequires-python = ">=3.11"\n'
-		await fs.writeFile(join(dir, 'pyproject.toml'), original)
-		await generatePythonProject(buildPresetConfig('python-library', 'other-name'), dir)
-		expect(await fs.readFile(join(dir, 'pyproject.toml'), 'utf-8')).toBe(original)
+		await fs.writeFile(join(dir, 'pyproject.toml'), legacy)
+		const result = await generatePythonProject(preset(), dir)
+
+		expect(result).toMatchObject({ uv: true, devToolsAdded: ['mypy', 'pytest', 'ruff'] })
+		expect(await fs.readFile(join(dir, 'pyproject.toml'), 'utf-8')).toBe(
+			`${legacy}\n[dependency-groups]\ndev = [\n    "mypy>=1.13",\n    "pytest>=8",\n    "ruff>=0.8",\n]\n`
+		)
 		expect(await fs.pathExists(join(dir, 'src'))).toBe(false)
-		expect(await fs.pathExists(join(dir, 'tests'))).toBe(false)
+		expect(await fs.readFile(join(dir, 'tests/test_smoke.py'), 'utf-8')).toContain('def test_smoke')
+		const ci = await fs.readFile(join(dir, '.github/workflows/ci.yml'), 'utf-8')
+		expect(ci).toContain('uv run ruff')
+	})
+
+	it('writes no placeholder test where tests already exist', async () => {
+		const dir = newTmpDir()
+		await fs.writeFile(join(dir, 'pyproject.toml'), legacy)
+		await fs.outputFile(join(dir, 'tests/test_real.py'), '')
+		await generatePythonProject(preset(), dir)
+		expect(await fs.pathExists(join(dir, 'tests/test_smoke.py'))).toBe(false)
+	})
+
+	// An old lockfile would fail `uv sync --locked` once the dev group grows.
+	it('does not call a lockfile current after adding dev tools', async () => {
+		const dir = newTmpDir()
+		await fs.writeFile(join(dir, 'pyproject.toml'), legacy)
+		await fs.writeFile(join(dir, 'uv.lock'), 'version = 1\n')
+		expect((await generatePythonProject(preset(), dir)).locked).toBe(false)
+	})
+
+	// A workspace root has no [project] table but is already on uv.
+	it('keeps a uv workspace root on uv throughout', async () => {
+		const dir = newTmpDir()
+		await fs.writeFile(join(dir, 'pyproject.toml'), '[tool.uv.workspace]\nmembers = ["pkgs/*"]\n')
+		const result = await generatePythonProject(preset(), dir)
+
+		expect(result).toMatchObject({ uv: true, devToolsAdded: ['mypy', 'pytest', 'ruff'] })
+		const ci = await fs.readFile(join(dir, '.github/workflows/ci.yml'), 'utf-8')
+		expect(ci).toContain('uv sync --locked')
+		const dependabot = await fs.readFile(join(dir, '.github/dependabot.yml'), 'utf-8')
+		expect(dependabot).toContain('package-ecosystem: uv')
+	})
+
+	it('writes a placeholder test where tests/ holds no test file', async () => {
+		const dir = newTmpDir()
+		await fs.writeFile(join(dir, 'pyproject.toml'), legacy)
+		await fs.outputFile(join(dir, 'tests/__init__.py'), '')
+		await generatePythonProject(preset(), dir)
+		expect(await fs.pathExists(join(dir, 'tests/test_smoke.py'))).toBe(true)
+	})
+
+	it.each([
+		[
+			'Poetry with dependency groups',
+			'[tool.poetry]\nname = "legacy"\n\n[dependency-groups]\ndev = []\n',
+			'poetry.lock',
+		],
+		['a requirements file', legacy, 'requirements.txt'],
+		['Poetry', '[tool.poetry]\nname = "legacy"\n', 'poetry.lock'],
+	])('keeps the pip flow for a repo on %s', async (_label, manifest, other) => {
+		const dir = newTmpDir()
+		await fs.writeFile(join(dir, 'pyproject.toml'), manifest)
+		await fs.writeFile(join(dir, other), '')
+		const result = await generatePythonProject(preset(), dir)
+
+		expect(result).toMatchObject({ uv: false, devToolsAdded: [] })
+		expect(await fs.readFile(join(dir, 'pyproject.toml'), 'utf-8')).toBe(manifest)
+		const ci = await fs.readFile(join(dir, '.github/workflows/ci.yml'), 'utf-8')
+		expect(ci).not.toContain('uv sync')
+		const dependabot = await fs.readFile(join(dir, '.github/dependabot.yml'), 'utf-8')
+		expect(dependabot).toContain('package-ecosystem: pip')
 	})
 
 	it('runs a clean doctor for the scaffolded CI once the lockfile exists', async () => {
@@ -183,5 +280,42 @@ describe('generatePythonProject', () => {
 		const results = await runDoctor(dir, { offline: true })
 		const ci = results.find((r) => r.check === 'GitHub Actions')
 		expect(ci?.status).toBe('ok')
+	})
+})
+
+describe('withDevTools', () => {
+	const tools = ['mypy', 'pytest', 'ruff']
+
+	it.each([
+		['an inline dev array', '[dependency-groups]\ndev = ["pytest>=7"]\n', ['mypy', 'ruff']],
+		['a multiline dev array', '[dependency-groups]\ndev = [\n    "ruff",\n]\n', ['mypy', 'pytest']],
+		['an empty dev array', '[dependency-groups]\ndev = []\n', tools],
+		['a table with no dev key', '[dependency-groups]\ndocs = ["ruff"]\n', tools],
+		['a table followed by another', '[dependency-groups]\n\n[tool.x]\ndev = ["ruff"]\n', tools],
+		['no trailing newline', '[project]\nname = "x"', tools],
+		['an indented dev key', '[dependency-groups]\n  dev = ["ruff"]\n', ['mypy', 'pytest']],
+		['an indented table', '  [dependency-groups]\n  dev = ["ruff"]\n', ['mypy', 'pytest']],
+		['a quoted dev key', '[dependency-groups]\n"dev" = ["ruff"]\n', ['mypy', 'pytest']],
+		['an indented next key', '[dependency-groups]\n  dev = []\n  docs = ["ruff"]\n', tools],
+	])('fills %s without dropping anything', (_label, manifest, added) => {
+		const result = withDevTools(manifest)
+		expect(result.added).toEqual(added)
+		// Insert-only: every original line is still there, and a second pass is a no-op.
+		for (const line of manifest.split('\n').filter((l) => !/^\s*"?dev"? = /.test(l))) {
+			expect(result.manifest).toContain(line)
+		}
+		expect(result.manifest.match(/^\s*\[dependency-groups\]/gm)).toHaveLength(1)
+		expect(result.manifest.split(/^\s*\[tool/m)[0]?.match(/^\s*"?dev"? =/gm)).toHaveLength(1)
+		expect(withDevTools(result.manifest)).toEqual({ manifest: result.manifest, added: [] })
+	})
+
+	it('adds no table beside a dotted dependency-groups key', () => {
+		const manifest = 'dependency-groups.dev = ["ruff"]\n'
+		expect(withDevTools(manifest)).toEqual({ manifest, added: [] })
+	})
+
+	it('does not count a look-alike package as the tool', () => {
+		const manifest = '[dependency-groups]\ndev = ["pytest-cov", "ruff-lsp"]\n'
+		expect(withDevTools(manifest).added).toEqual(tools)
 	})
 })

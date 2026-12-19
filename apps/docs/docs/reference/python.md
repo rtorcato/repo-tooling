@@ -20,9 +20,18 @@ npx @rtorcato/repo-tooling setup --preset python-cli     -d ./my-tool --yes
 - `src/<package>/` with `py.typed`, and a `tests/` file that passes
 - `ruff.toml`, `mypy.ini`, `pytest.ini`, a Python `.gitignore` and an `.editorconfig` section
 - `.github/workflows/ci.yml` running Ruff, mypy and pytest through `uv run`, Dependabot on the `uv` ecosystem, CodeQL, and `.githooks/`
-- the usual README and AI agent files, and `.repo-tooling.json`. `AGENTS.md` and the Cursor and Copilot rules get a Python block (uv, Ruff, mypy, pytest) instead of the TS/JS one; `fix agents-md` or `fix ai` replaces a JS block written earlier. The Claude skill is the same in every repo
+- the usual README and AI agent files, and `.repo-tooling.json`. `AGENTS.md`, the Cursor and Copilot rules and the Claude skill describe uv, Ruff, mypy and pytest instead of TS/JS; `fix ai` replaces JS ones written earlier
 
-When uv is on `PATH`, setup also runs `uv lock` to write `uv.lock`. It is skipped with `--skip-install`, or when uv is missing or offline; setup then tells you to run `uv sync` and commit the lockfile, because CI installs with `uv sync --locked`. A `pyproject.toml` that already exists is left untouched, and nothing is scaffolded under `src/` or `tests/` for it. There is no release workflow: publishing to PyPI is out of scope.
+When uv is on `PATH`, setup also runs `uv lock` to write `uv.lock`. It is skipped with `--skip-install`, or when uv is missing or offline; setup then tells you to run `uv sync` and commit the lockfile, because CI installs with `uv sync --locked`. There is no release workflow: publishing to PyPI is out of scope.
+
+### Over an existing `pyproject.toml`
+
+Setup keeps your manifest and scaffolds nothing under `src/`. It does two things so the CI it writes can pass:
+
+- adds whichever of ruff, mypy and pytest the `dev` dependency group lacks, without touching the rest of the file, then locks again
+- writes `tests/test_smoke.py`, a placeholder, when the repo has no tests (pytest fails when it collects nothing)
+
+A repo already on uv (`uv.lock`, `[tool.uv]` or `[dependency-groups]`, including a workspace root) stays on uv. Otherwise a repo that installs from requirements files, or a manifest with no `[project]` table, keeps the pip flow, and so does a Poetry project without a `uv.lock`: the manifest is not edited, and CI and Dependabot use pip.
 
 ## Checks
 
@@ -54,6 +63,15 @@ Each tool config is accepted in any of its standard homes — `ruff.toml`, `mypy
 ## Python inside a JS repo
 
 A pnpm workspace can hold a Python package (a `pyproject.toml` at the root beside `package.json`, or one or two levels down). `doctor` audits each one and reports a `Python (<dir>)` row: `ok`, or `drift` naming the failing checks. CI is judged at the repo root, where the workflows live, and the root `.gitignore` is not re-checked. Run `doctor --directory <dir>` for the full Python report, and `fix --directory <dir>` to repair it.
+
+GitHub only runs workflows from the repo root, so CI for a package below it goes there too:
+
+```bash
+npx @rtorcato/repo-tooling fix python-ci --directory packages/pylib
+# writes .github/workflows/python-packages-pylib.yml at the repo root
+```
+
+The workflow runs the same lint, typecheck and test jobs with `working-directory: packages/pylib`, and leaves your `ci.yml` alone. Its jobs are not part of `ci.yml`'s `ci` gate. To block merges on them, add `python-packages-pylib`, that workflow's own gate job, to branch protection's required checks. A later `fix python-ci` leaves the file as it is while it still runs `pytest`; delete it to regenerate.
 
 Dependabot gets a block for each nested project too: `uv` where `uv.lock` is committed, `pip` otherwise. `fix dependabot` writes them and `doctor` flags a config without them.
 
@@ -152,7 +170,9 @@ npx @rtorcato/repo-tooling fix python-git-hooks
 | `.githooks/pre-commit` | `ruff format` then `ruff check --fix` |
 | `.githooks/pre-push` | `ruff check`, `mypy .`, `pytest` — the same gate as CI |
 
-The `pre-commit` *framework* (the Python tool of that name) is deliberately not used: it's a second config file, a second pinned-tool source, and a second place to keep the CI commands in sync. The hooks run the tools directly, exactly as CI does.
+In a uv-managed repo (the same test as [CI](#ci) below) every command goes through `uv run`, so the hooks work without activating `.venv`. Any other repo calls the tools from `PATH`.
+
+The `pre-commit` *framework* (the Python tool of that name) is deliberately not used: it's a second config file, a second pinned-tool source, and a second place to keep the CI commands in sync. The hooks run the tools the same way CI does.
 
 `core.hooksPath` is per-clone local git config, not a committed file, so `doctor` never reports its absence as drift. Each clone needs it once:
 

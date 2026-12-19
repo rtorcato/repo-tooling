@@ -1,12 +1,15 @@
 import { join } from 'node:path'
 import fs from 'fs-extra'
 import { describe, expect, it } from 'vitest'
+import { buildPresetConfig } from '../../../src/cli/commands/setup-presets.js'
 import {
 	installAgentRules,
 	installAiSetup,
 	installClaudeMd,
 	installClaudeSettings,
 } from '../../../src/cli/generators/agent-rules.js'
+import { classifyCopiedAssets } from '../../../src/cli/utils/copied-assets.js'
+import { writeLockfile } from '../../../src/cli/utils/lockfile.js'
 import { useTmpDir } from '../../helpers/tmp-dir.js'
 
 const newTmpDir = useTmpDir()
@@ -74,16 +77,35 @@ describe('installAiSetup', () => {
 	})
 })
 
-// #1092: the shipped skill is TS/JS only, so a Python repo gets its own rules.
-describe('installAgentRules on a Python repo', () => {
-	const TARGETS = ['agents-md', 'cursor', 'copilot'] as const
+// #1092, #1099: the TS/JS skill is for TS/JS repos; every other language gets its own.
+describe('AI rules follow the repo language', () => {
+	const LANGUAGES = [
+		['python', 'pyproject.toml', 'uv run pytest'],
+		['swift', 'Package.swift', 'swift test'],
+		['perl', 'cpanfile', 'prove -lr t'],
+		['go', 'go.mod', 'go vet ./...'],
+		['kotlin', 'settings.gradle.kts', './gradlew build'],
+		['rust', 'Cargo.toml', 'cargo clippy'],
+		['generic', 'main.cpp', 'no language stack'],
+	] as const
+	const SKILL = '.claude/skills/repo-tooling/SKILL.md'
 
-	it.each(TARGETS)('writes the Python rules for %s', async (target) => {
+	it.each(LANGUAGES)('writes the %s rules for every agent', async (language, marker, expected) => {
 		const dir = newTmpDir()
-		await fs.writeFile(join(dir, 'pyproject.toml'), '[project]\nname = "demo"\n')
-		const written = await fs.readFile(join(dir, await installAgentRules(dir, target)), 'utf8')
-		expect(written).toContain('uv run pytest')
-		expect(written).not.toContain('TS/JS')
+		await fs.writeFile(join(dir, marker), '')
+		await installAiSetup(dir)
+		expect(await fs.readFile(join(dir, SKILL), 'utf8')).toBe(
+			await fs.readFile(`tooling/claude/repo-tooling-${language}.md`, 'utf8')
+		)
+		for (const rel of [
+			'AGENTS.md',
+			'.cursor/rules/repo-tooling.mdc',
+			'.github/copilot-instructions.md',
+		]) {
+			const written = await fs.readFile(join(dir, rel), 'utf8')
+			expect(written).toContain(expected)
+			expect(written).not.toContain('TS/JS')
+		}
 	})
 
 	it('keeps the JS rules when a package.json sits beside pyproject.toml', async () => {
@@ -92,6 +114,16 @@ describe('installAgentRules on a Python repo', () => {
 		await fs.writeFile(join(dir, 'pyproject.toml'), '[project]\nname = "demo"\n')
 		await installAgentRules(dir, 'agents-md')
 		expect(await fs.readFile(join(dir, 'AGENTS.md'), 'utf8')).toContain('TS/JS')
+	})
+
+	it('marks an earlier TS/JS skill in a Python repo stale, so it gets re-copied', async () => {
+		const dir = newTmpDir()
+		await writeLockfile(dir, buildPresetConfig('library', 'demo'))
+		await installAiSetup(dir) // TS/JS: nothing marks the language yet
+		await fs.writeFile(join(dir, 'pyproject.toml'), '')
+		expect(await classifyCopiedAssets(dir)).toContainEqual(
+			expect.objectContaining({ preset: 'claude-skill', state: 'stale' })
+		)
 	})
 })
 

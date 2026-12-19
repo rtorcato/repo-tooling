@@ -10,12 +10,18 @@
 import path from 'node:path'
 import chalk from 'chalk'
 import fs from '../../base/safe-fs.js'
+import { fixDenyListGate } from '../../base/ci-gate-fix.js'
 import type { Fixer } from '../../base/fixers.js'
 import { FixerAbort } from '../../base/fixer-abort.js'
 import { buildPresetConfig } from '../../cli/commands/setup-presets.js'
 import { copyPreset } from '../../cli/utils/copy-preset.js'
 import { LOCKFILE_NAME, writeLockfile } from '../../cli/utils/lockfile.js'
-import { readPyproject, renderPythonGitLabCI, renderPythonWorkflow } from './ci.js'
+import {
+	readPyproject,
+	renderNestedPythonWorkflow,
+	renderPythonGitLabCI,
+	renderPythonWorkflow,
+} from './ci.js'
 import { PYTHON_HOOKS_DIR, installPythonGitHooks } from './git-hooks.js'
 import { ensurePythonGitignore } from './gitignore.js'
 import { lockWithUv } from './scaffold.js'
@@ -29,7 +35,7 @@ export const PYTHON_FIXERS: Fixer[] = [
 		// Only ever creates the lockfile; an existing one is refreshed in place by uv.
 		riskLevel: 'safe-add',
 		async run({ targetDir }) {
-			if (!lockWithUv(targetDir)) {
+			if (!(await lockWithUv(targetDir))) {
 				throw new FixerAbort(
 					'uv-lock-failed',
 					'`uv lock` did not succeed',
@@ -124,16 +130,30 @@ export const PYTHON_FIXERS: Fixer[] = [
 	{
 		target: 'python-ci',
 		description:
-			'Scaffold .github/workflows/ci.yml for Python (ruff, mypy, pytest across the supported interpreters)',
+			'Scaffold .github/workflows/ci.yml for Python (ruff, mypy, pytest across the supported interpreters); a package below the repo root gets .github/workflows/python-<dir>.yml at the root',
 		appliesTo: ['GitHub Actions'],
 		outputs: ['.github/workflows/ci.yml'],
 		canFixDrift: true,
-		async run({ targetDir }) {
-			const workflowsDir = path.join(targetDir, '.github', 'workflows')
+		async run({ targetDir, root = targetDir, result }) {
+			const patched = await fixDenyListGate({ targetDir, result, root })
+			if (patched) return patched
+			// GitHub only runs workflows from the repo root (#1114).
+			const workflowsDir = path.join(root, '.github', 'workflows')
+			const nested = path.relative(root, targetDir).split(path.sep).join('/')
+			const project = await readPyproject(targetDir)
+			const { file, contents } = nested
+				? renderNestedPythonWorkflow(project, nested)
+				: { file: 'ci.yml', contents: renderPythonWorkflow(project) }
+			const target = path.join(workflowsDir, file)
+			// The GitHub Actions check reads root workflows in general, so it can't tell
+			// this file is already there: don't overwrite one that still runs pytest.
+			if (nested && (await fs.pathExists(target))) {
+				if (/\bpytest\b/.test(await fs.readFile(target, 'utf-8'))) return { filesWritten: [] }
+			}
 			await fs.ensureDir(workflowsDir)
-			const workflow = renderPythonWorkflow(await readPyproject(targetDir))
-			await fs.writeFile(path.join(workflowsDir, 'ci.yml'), workflow)
-			return { filesWritten: ['.github/workflows/ci.yml'] }
+			await fs.writeFile(target, contents)
+			// Relative to targetDir, like every other output.
+			return { filesWritten: [path.relative(targetDir, target)] }
 		},
 	},
 	{

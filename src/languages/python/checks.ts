@@ -341,11 +341,12 @@ export const PYTHON_GIT_HOOKS: GitHooksProfile = {
  * `nestedIn` is the repo root when `dir` is a Python project inside another
  * language's repo (#1089): CI lives at that root rather than beside the
  * pyproject, and the root's .gitignore is the one that matters, so those two
- * checks are pointed there or dropped.
+ * checks are pointed there or dropped. `ciRoot` moves only the CI lookup, for a
+ * `doctor -d <dir>` below the repo root (#1114).
  */
 export async function runPythonChecks(
 	dir: string,
-	opts: { nestedIn?: string } = {}
+	opts: { nestedIn?: string; ciRoot?: string } = {}
 ): Promise<CheckResult[]> {
 	return [
 		await checkPyproject(dir),
@@ -353,7 +354,7 @@ export async function runPythonChecks(
 		...(await Promise.all(PYTHON_TOOL_CHECKS.map((spec) => checkPythonTool(dir, spec)))),
 		await checkPythonDevTools(dir),
 		...(opts.nestedIn ? [] : [await checkPythonGitignore(dir)]),
-		await checkPythonTests(dir, opts.nestedIn ?? dir),
+		await checkPythonTests(dir, opts.nestedIn ?? opts.ciRoot),
 	]
 }
 
