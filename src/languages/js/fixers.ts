@@ -172,12 +172,12 @@ function detectBundler(deps: Record<string, string>, dir?: string): ProjectConfi
 	)
 }
 
-/** Exported so doctor can render the preset ci.yml it compares against (#349). */
 /** The command table of the repo's package manager; pnpm when nothing says otherwise (#1181). */
 async function repoCommands(targetDir: string, pkg: Pkg | null) {
 	return packageManagerCommands((await detectPackageManager(targetDir, pkg)) ?? 'pnpm')
 }
 
+/** Exported so doctor can render the preset ci.yml it compares against (#349). */
 export function inferProjectConfig(pkg: Pkg, dir?: string): ProjectConfig {
 	const deps = {
 		...((pkg?.dependencies as Record<string, string> | undefined) ?? {}),
