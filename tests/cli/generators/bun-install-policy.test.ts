@@ -96,6 +96,27 @@ describe('ownScopedPackages', () => {
 		expect(await ownScopedPackages(dir, pkg)).toEqual(['@acme/docs', '@acme/lib'])
 	})
 
+	it('skips a name that would break out of the quoted TOML string (#1191)', async () => {
+		const dir = newTmpDir()
+		const bad = [
+			'@acme/x", "@evil/*',
+			'@acme/x\ny = "z"',
+			'@acme/x\\',
+			'@acme/with space',
+			'@acme/',
+			'@acme/a/b',
+			'@acme/x\n',
+			`@acme/${'a'.repeat(220)}`,
+		]
+		for (const [i, name] of bad.entries()) {
+			await fs.outputJson(join(dir, 'apps', `m${i}`, 'package.json'), { name })
+		}
+		await fs.outputJson(join(dir, 'apps', 'ok', 'package.json'), { name: '@acme/ok.pkg_1' })
+		const names = await ownScopedPackages(dir, { name: '@acme/"root', workspaces: ['apps/*'] })
+		expect(names).toEqual(['@acme/ok.pkg_1'])
+		expect(upsertBunSettings('', names)).not.toMatch(/evil|\\|y = "z"/)
+	})
+
 	it('is empty for an unscoped repo', async () => {
 		expect(await ownScopedPackages(newTmpDir(), { name: 'demo' })).toEqual([])
 	})

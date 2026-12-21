@@ -21,6 +21,16 @@ export const BUNFIG_FILE = 'bunfig.toml'
 const RELEASE_AGE_SECONDS = 86400
 
 /**
+ * A whole scoped npm package name: `@scope/name`, each part within npm's own
+ * charset. `familyGlob` checks only the scope, and the name goes into
+ * `bunfig.toml` as `"${name}"` with no escaping, so a `"`, a backslash or a
+ * newline in the rest of it (a repo's own `package.json` can say anything)
+ * would write a malformed or altered file. A name that does not match is
+ * skipped, not escaped (#1191).
+ */
+const SCOPED_PACKAGE_NAME = /^@[a-z0-9-][a-z0-9._-]*\/[a-z0-9-~][a-z0-9._~-]*$/i
+
+/**
  * Bun's `minimumReleaseAgeExcludes` takes package names (optionally with exact
  * versions), not scope globs (https://bun.com/docs/pm/cli/install), so
  * `@scope/*` as pnpm's `familyGlob` writes is not an option. The repo's own
@@ -34,7 +44,8 @@ export async function ownScopedPackages(
 ): Promise<string[]> {
 	const names = new Set<string>()
 	const add = (name: unknown) => {
-		if (familyGlob(name) && typeof name === 'string') names.add(name)
+		if (typeof name !== 'string' || name.length > 214) return
+		if (familyGlob(name) && SCOPED_PACKAGE_NAME.test(name)) names.add(name)
 	}
 	add(pkg?.name)
 
