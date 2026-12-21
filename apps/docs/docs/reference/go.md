@@ -52,7 +52,7 @@ An existing `go.mod` is left untouched, and no source files are written beside i
 - **golangci-lint** wants a v2 config (`version: "2"`) in `.golangci.yml`, `.yaml`, `.toml` or `.json`. A v1 file drifts: convert it with `golangci-lint migrate`, or replace it with `fix golangci-lint`.
 - **Go .gitignore** wants `*.test`, `*.out` and `go.work` ignored. `fix go-gitignore` appends what is missing and keeps your own entries.
 - **Go tests** looks for any `_test.go` outside `vendor/` and `testdata/`.
-- **Go CI** pools every workflow (and `.gitlab-ci.yml`) and wants `go vet`, golangci-lint, and `go test` with `-race`.
+- **Go CI** pools every workflow (and `.gitlab-ci.yml`) and wants `go vet`, golangci-lint, and `go test` with `-race`. It also reports drift when `ci.yml` pins only Go releases older than the `go.mod` floor; `fix go-ci` regenerates it. A workflow that uses `go-version-file` or an expression is left alone.
 - **Action pins** wants every third-party `uses:` pinned to a full commit SHA. Local actions (`./…`) and `docker://` images are skipped.
 
 Dependabot and CodeQL come from the base checks: the canonical Dependabot config gets a `gomod` block (no `versioning-strategy`, which gomod doesn't take), and CodeQL scans `go`.

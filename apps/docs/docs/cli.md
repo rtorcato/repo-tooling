@@ -37,9 +37,11 @@ automatically.
 | `-y, --yes` | With `--preset` in a terminal, skip the file-list review and write everything. |
 | `--config <path>` | Skip the prompts and read a `ProjectConfig` or `.repo-tooling.json` lockfile from `<path>`. |
 | `--no-ai-setup` | Skip the AI agent files (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `.cursor/`, Copilot, `.mcp.json.example`). |
-| `--dry-run` | Print the resolved config and file list, write nothing. |
+| `--dry-run` | Print the resolved config and file list, write nothing (the target directory is not created either). |
 | `--config-schema` | Print the JSON Schema for `ProjectConfig` and exit. |
 | `--from <owner/repo>` | Seed the wizard's defaults from that repo's `.repo-tooling.json` instead of the built-in ones (read via `gh`). Every answer is still yours. |
+
+With `--preset python-library` or `python-cli`, `setup` refuses a package name that is a Python keyword, a standard-library module or a tool the scaffold installs, such as `pytest`. See [Python](./reference/python.md).
 
 ```bash
 npx @rtorcato/repo-tooling setup --preset library --dry-run   # see what a preset would write

@@ -14,6 +14,8 @@ npx @rtorcato/repo-tooling setup --preset python-library -d ./my-lib --yes
 npx @rtorcato/repo-tooling setup --preset python-cli     -d ./my-tool --yes
 ```
 
+`setup` refuses a package name that would scaffold a broken project: a Python keyword (`class`), a standard-library module (`logging`) or a tool the scaffold installs (`pytest`). The wizard rejects it at the prompt too, and `--dry-run` writes nothing, not even the target directory.
+
 `python-cli` is the library plus a `[project.scripts]` entry point and a `cli.py` with a `main()`. Both write:
 
 - `pyproject.toml` (PEP 621 metadata, `requires-python = ">=3.10"`, a uv `[dependency-groups]` dev group with ruff, mypy and pytest, a hatchling build)
@@ -194,7 +196,7 @@ npx @rtorcato/repo-tooling fix python-gitlab-ci   # .gitlab-ci.yml
 | `typecheck` | installs the project, then `mypy .` |
 | `test` | `pytest`, matrixed over the supported interpreters |
 
-A uv-managed repo (a `uv.lock`, `[tool.uv]` or `[dependency-groups]`) gets `astral-sh/setup-uv`, `uv sync --locked` and `uv run <tool>` in every job, so CI runs the versions the lockfile pins. Any other repo keeps the pip flow: the typecheck job installs the project (`pip install -e .`) before running mypy, because against bare source mypy reports every third-party import as missing.
+A uv-managed repo (a `uv.lock`, `[tool.uv]` or `[dependency-groups]`) gets `astral-sh/setup-uv`, `uv sync --locked` and `uv run <tool>` in every job, so CI runs the versions the lockfile pins. Any other repo keeps the pip flow: the typecheck job installs the project (`pip install -e .`) before running mypy, because against bare source mypy reports every third-party import as missing. When the repo has a `requirements.txt`, `fix python-ci` and `fix python-gitlab-ci` run `pip install -r requirements.txt` first, before the project and the tools, so the typecheck and pytest jobs don't fail with `ImportError` on the first third-party import. A repo without one, and a uv repo, gets the same CI as before.
 
 The test matrix is derived from `requires-python` in `pyproject.toml`: **two points, the declared floor and the newest release**, not every minor in between. Breaks show up at the ends of the range (a builtin removed in 3.10, a deprecation added in 3.13); the middle costs runner minutes to re-prove them absent. A repo declaring `requires-python = ">=3.13"` gets a single-entry matrix rather than a version that doesn't exist yet.
 
