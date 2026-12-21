@@ -218,19 +218,16 @@ describe('setup --package-manager', () => {
 		expect(stderr).toContain('JavaScript/TypeScript')
 	})
 
-	// No generator reads the setting yet; a real run would write pnpm files next to
-	// a recorded `bun`. Step 2 of #1179 removes this refusal.
-	it('writes nothing for bun until the Bun scaffold exists', async () => {
+	it('scaffolds for bun when not a dry run (#1181)', async () => {
 		const dir = newTmpDir()
-		const { exitCode, stderr } = await runSetup({
+		const { exitCode } = await runSetup({
 			directory: dir,
 			preset: 'library',
 			yes: true,
 			packageManager: 'bun',
 		})
-		expect(exitCode).toBe(1)
-		expect(stderr).toContain('--dry-run')
-		expect(await fs.readdir(dir)).toEqual([])
+		expect(exitCode).toBeUndefined()
+		expect(await fs.pathExists(join(dir, 'package.json'))).toBe(true)
 	})
 })
 

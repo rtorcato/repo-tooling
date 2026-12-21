@@ -32,6 +32,8 @@ export async function ensureBuildApprovals(
 	targetDir: string
 ): Promise<string | null> {
 	if (!bundlerNeedsEsbuild(config)) return null
+	// Bun has no build-script approval list to write, and no workspace file (#1181).
+	if (config.packageManager === 'bun') return null
 	const wsPath = path.join(targetDir, 'pnpm-workspace.yaml')
 	if (await fs.pathExists(wsPath)) return null
 	await fs.writeFile(wsPath, SINGLE_PACKAGE_BUILD_APPROVALS)

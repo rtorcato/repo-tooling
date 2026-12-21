@@ -32,6 +32,12 @@ export interface PackageManagerCommands {
 	readonly frozenInstall: string
 	/** Run a package.json script. */
 	run(script: string): string
+	/**
+	 * A package.json script as the generators word it for a person or a script chain:
+	 * `pnpm check`, `bun run check`. Not `run`, which spells pnpm's explicit form.
+	 * Bun needs `run` here because `bun test` is its own test runner, not the script.
+	 */
+	script(name: string): string
 	/** Run a binary from node_modules/.bin (`pnpm exec`, `bunx`). */
 	exec(bin: string): string
 	/** Run `script` in every workspace package whose name matches `pattern`. */
@@ -51,6 +57,7 @@ const PNPM: PackageManagerCommands = {
 	install: 'pnpm install',
 	frozenInstall: 'pnpm install --frozen-lockfile',
 	run: (script) => `pnpm run ${script}`,
+	script: (name) => `pnpm ${name}`,
 	exec: (bin) => `pnpm exec ${bin}`,
 	filter: (pattern, script) => `pnpm --filter=${pattern} run ${script}`,
 	addDev: (pkg) => `pnpm add -D ${pkg}`,
@@ -64,6 +71,7 @@ const BUN: PackageManagerCommands = {
 	install: 'bun install',
 	frozenInstall: 'bun install --frozen-lockfile',
 	run: (script) => `bun run ${script}`,
+	script: (name) => `bun run ${name}`,
 	exec: (bin) => `bunx ${bin}`,
 	filter: (pattern, script) => `bun run --filter '${pattern}' ${script}`,
 	addDev: (pkg) => `bun add -d ${pkg}`,
@@ -78,6 +86,27 @@ const COMMANDS: Record<PackageManager, PackageManagerCommands> = { pnpm: PNPM, b
 /** The command table for one package manager. */
 export function packageManagerCommands(pm: PackageManager): PackageManagerCommands {
 	return COMMANDS[pm]
+}
+
+/**
+ * Rewrite pnpm commands in a block of prose (README, CONTRIBUTING, a hook, a hint)
+ * to the ones `pm` runs. For pnpm the text comes back untouched, so every pnpm
+ * scaffold stays byte-identical (#1181). For Bun:
+ *
+ * - `pnpm --filter=<pattern> run <script>` becomes `bun run --filter '<pattern>' <script>`
+ * - `pnpm exec <bin>` becomes `bunx <bin>`
+ * - `pnpm install` becomes `bun install`
+ * - `pnpm <script>` becomes `bun run <script>`
+ */
+export function forPackageManager(text: string, pm: PackageManager): string {
+	if (pm !== 'bun') return text
+	return text
+		.replace(/pnpm --filter=(\S+) run (\S+)/g, (_m, pattern: string, script: string) =>
+			BUN.filter(pattern, script)
+		)
+		.replace(/pnpm exec /g, 'bunx ')
+		.replace(/pnpm install\b/g, 'bun install')
+		.replace(/pnpm (?=[a-z])/g, 'bun run ')
 }
 
 /** The package manager a `ProjectConfig` asks for: pnpm unless it says otherwise. */
@@ -123,6 +152,18 @@ export async function detectPackageManager(
 		return 'bun'
 	}
 	return null
+}
+
+/**
+ * `detectPackageManager` for a caller that has not read package.json: it reads
+ * it here (a missing or broken one counts as no `packageManager` pin).
+ */
+export async function detectPackageManagerIn(dir: string): Promise<PackageManager | null> {
+	const pkg = (await fs.readJson(path.join(dir, 'package.json')).catch(() => null)) as Record<
+		string,
+		unknown
+	> | null
+	return detectPackageManager(dir, pkg)
 }
 
 /** The slice of a config the refusals below read. */

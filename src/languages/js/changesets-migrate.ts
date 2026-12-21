@@ -6,6 +6,7 @@
 import path from 'node:path'
 import chalk from 'chalk'
 import { FixerAbort, type Fixer } from '../../base/fixers.js'
+import { detectPackageManagerIn } from '../../base/package-manager.js'
 import fs from '../../base/safe-fs.js'
 import { SEMANTIC_RELEASE_FILES } from '../../cli/generators/build.js'
 import {
@@ -184,7 +185,7 @@ export async function migrateToChangesets(
 
 	console.error(
 		chalk.yellow(
-			`   ${RELEASE_WORKFLOW} was regenerated from the Changesets template — re-add any custom steps; run \`pnpm install\` to refresh the lockfile${version ? '' : ` (${pkg.name} is not on npm yet, so its version was left as is)`}`
+			`   ${RELEASE_WORKFLOW} was regenerated from the Changesets template — re-add any custom steps; run \`${(await detectPackageManagerIn(targetDir)) === 'bun' ? 'bun install' : 'pnpm install'}\` to refresh the lockfile${version ? '' : ` (${pkg.name} is not on npm yet, so its version was left as is)`}`
 		)
 	)
 	if (!environment) {

@@ -1,4 +1,9 @@
 import chalk from 'chalk'
+import {
+	type PackageManager,
+	packageManagerCommands,
+	packageManagerOf,
+} from '../../base/package-manager.js'
 import fs from '../../base/safe-fs.js'
 import path from 'node:path'
 import packageJson from '../../../package.json' with { type: 'json' }
@@ -6,7 +11,7 @@ import { CHANGESETS_CLI_RANGE, compareVersion, rangeFloor } from '../../language
 import type { ProjectConfig } from '../commands/setup.js'
 import { SEMANTIC_RELEASE_DEPS } from './build.js'
 import { COMMITLINT_DEPS } from './git.js'
-import { PNPM_FALLBACK_VERSION, detectPnpmVersion } from './misc.js'
+import { packageManagerPinVersion } from './misc.js'
 import { getToolRange } from '../utils/version.js'
 import { VITE_PLUS_NODE } from './vite-plus.js'
 
@@ -18,6 +23,7 @@ export async function generatePackageJson(config: ProjectConfig, targetDir: stri
 		existingPackageJson = await fs.readJson(packageJsonPath)
 	}
 
+	const pmName = packageManagerOf(config)
 	const includeTreeshake = Boolean(config.treeshakeCheck && config.projectType === 'library')
 
 	const generatedScripts = getScripts(config, { includeTreeshake })
@@ -29,8 +35,9 @@ export async function generatePackageJson(config: ProjectConfig, targetDir: stri
 		description: '',
 		type: 'module',
 		// The single source of truth for pnpm/action-setup, which is why the
-		// generated workflows carry no `version:` input (#364).
-		packageManager: `pnpm@${detectPnpmVersion() ?? PNPM_FALLBACK_VERSION}`,
+		// generated workflows carry no `version:` input (#364). `oven-sh/setup-bun`
+		// reads the same field for Bun (#1181).
+		packageManager: `${pmName}@${packageManagerPinVersion(pmName)}`,
 		// An app with no release tool isn't published; without this, doctor reads
 		// the missing semantic-release config as drift on a fresh scaffold (#821).
 		...(config.projectType !== 'library' &&
@@ -50,6 +57,12 @@ export async function generatePackageJson(config: ProjectConfig, targetDir: stri
 			...getDependencies(config),
 			...(existingPackageJson as any)?.devDependencies,
 		},
+	}
+
+	// The existing file wins the spread above, but a pnpm pin left in it would put
+	// a pnpm command back into a repo that asked for Bun (#1181).
+	if (pmName === 'bun' && String(packageJson.packageManager).startsWith('pnpm')) {
+		packageJson.packageManager = `bun@${packageManagerPinVersion('bun')}`
 	}
 
 	// Add additional package.json fields based on project type.
@@ -235,8 +248,9 @@ function getScripts(config: ProjectConfig, opts: GetScriptsOptions = {}): Record
 	}
 
 	if (opts.includeTreeshake) {
-		scripts['pretreeshake'] = scripts['build'] ? 'pnpm build' : 'echo "no build step"'
-		scripts['treeshake'] = 'pnpm --filter=*treeshake-check run check'
+		const pm = packageManagerCommands(packageManagerOf(config))
+		scripts['pretreeshake'] = scripts['build'] ? pm.script('build') : 'echo "no build step"'
+		scripts['treeshake'] = pm.filter('*treeshake-check', 'check')
 	}
 
 	const verify = composeVerifyScript(config, opts)
@@ -339,38 +353,39 @@ export function composeVerifyScript(
 	config: ProjectConfig,
 	opts: { includeTreeshake?: boolean } = {}
 ): string | null {
+	const pm = packageManagerCommands(packageManagerOf(config))
 	const cmds: string[] = []
 	if (config.vitePlus) {
 		// `vp test run` is a single pass; bare `vp test` watches in a terminal.
-		cmds.push('pnpm check', 'pnpm exec vp test run')
-		if (config.projectType === 'library' || config.publint) cmds.push('pnpm build')
-		if (config.publint) cmds.push('pnpm publint')
-		if (config.projectType === 'library') cmds.push('pnpm attw')
+		cmds.push(pm.script('check'), pm.exec('vp test run'))
+		if (config.projectType === 'library' || config.publint) cmds.push(pm.script('build'))
+		if (config.publint) cmds.push(pm.script('publint'))
+		if (config.projectType === 'library') cmds.push(pm.script('attw'))
 		return cmds.join(' && ')
 	}
-	if (config.typescript.enabled) cmds.push('pnpm typecheck')
+	if (config.typescript.enabled) cmds.push(pm.script('typecheck'))
 	if (config.linting.tool === 'biome' || config.linting.tool === 'both') {
-		cmds.push('pnpm check')
+		cmds.push(pm.script('check'))
 	} else if (config.linting.tool === 'eslint') {
-		cmds.push('pnpm lint')
+		cmds.push(pm.script('lint'))
 	}
 	if (config.testing.framework === 'vitest') {
-		cmds.push('pnpm exec vitest run')
+		cmds.push(pm.exec('vitest run'))
 	} else if (config.testing.framework === 'jest') {
-		cmds.push('pnpm test --ci')
+		cmds.push(pm.script('test --ci'))
 	} else if (config.testing.framework === 'playwright' || config.testing.framework === 'cypress') {
-		cmds.push('pnpm test:e2e')
+		cmds.push(pm.script('test:e2e'))
 	}
-	if (opts.includeTreeshake) cmds.push('pnpm treeshake')
+	if (opts.includeTreeshake) cmds.push(pm.script('treeshake'))
 	// publint and attw lint the packed tarball, which has no dist/ until a build
 	// runs, so a fresh clone's `pnpm verify` failed on every advertised path (#821).
 	const packs = config.publint || config.projectType === 'library'
-	if (packs && config.bundler !== 'none') cmds.push('pnpm build')
-	if (config.publint) cmds.push('pnpm publint')
+	if (packs && config.bundler !== 'none') cmds.push(pm.script('build'))
+	if (config.publint) cmds.push(pm.script('publint'))
 	// attw is a publish-safety rider, not a core check — it never justifies a
 	// verify chain on its own, so append it only once we've decided to emit one.
 	if (cmds.length < 2) return null
-	if (config.projectType === 'library') cmds.push('pnpm attw')
+	if (config.projectType === 'library') cmds.push(pm.script('attw'))
 	return cmds.join(' && ')
 }
 
@@ -381,8 +396,9 @@ export function composeVerifyScript(
  */
 export function composeVerifyScriptFromPkg(
 	pkg: Record<string, unknown>,
-	opts: { includeTreeshake?: boolean } = {}
+	opts: { includeTreeshake?: boolean; packageManager?: PackageManager } = {}
 ): string | null {
+	const pm = packageManagerCommands(opts.packageManager ?? 'pnpm')
 	const scripts = (pkg.scripts as Record<string, string> | undefined) ?? {}
 	const deps = {
 		...((pkg.dependencies as Record<string, string> | undefined) ?? {}),
@@ -391,24 +407,25 @@ export function composeVerifyScriptFromPkg(
 	const cmds: string[] = []
 	// Vite+ type-checks inside `vp check`, and `vp test run` is its single-pass test (#897).
 	if (deps['vite-plus']) {
-		if (scripts.check) cmds.push('pnpm check')
-		cmds.push('pnpm exec vp test run')
-		if (scripts.build && (deps.publint || scripts.publint)) cmds.push('pnpm build', 'pnpm publint')
+		if (scripts.check) cmds.push(pm.script('check'))
+		cmds.push(pm.exec('vp test run'))
+		if (scripts.build && (deps.publint || scripts.publint))
+			cmds.push(pm.script('build'), pm.script('publint'))
 		return cmds.length >= 2 ? cmds.join(' && ') : null
 	}
-	if (scripts.typecheck || deps.typescript) cmds.push('pnpm typecheck')
-	if (scripts.check) cmds.push('pnpm check')
-	else if (scripts.lint && !scripts.check) cmds.push('pnpm lint')
-	if (deps.vitest) cmds.push('pnpm exec vitest run')
-	else if (deps.jest) cmds.push('pnpm test --ci')
-	else if (deps['@playwright/test'] || deps.cypress) cmds.push('pnpm test:e2e')
+	if (scripts.typecheck || deps.typescript) cmds.push(pm.script('typecheck'))
+	if (scripts.check) cmds.push(pm.script('check'))
+	else if (scripts.lint && !scripts.check) cmds.push(pm.script('lint'))
+	if (deps.vitest) cmds.push(pm.exec('vitest run'))
+	else if (deps.jest) cmds.push(pm.script('test --ci'))
+	else if (deps['@playwright/test'] || deps.cypress) cmds.push(pm.script('test:e2e'))
 	// A repo can run tests without any runner we recognise — `node --test`, for
 	// one. Its `test` script is still the thing verify should call (#364).
-	else if (scripts.test) cmds.push('pnpm test')
-	if (opts.includeTreeshake) cmds.push('pnpm treeshake')
+	else if (scripts.test) cmds.push(pm.script('test'))
+	if (opts.includeTreeshake) cmds.push(pm.script('treeshake'))
 	if (deps.publint || scripts.publint) {
-		if (scripts.build) cmds.push('pnpm build') // publint needs dist/ (#821)
-		cmds.push('pnpm publint')
+		if (scripts.build) cmds.push(pm.script('build')) // publint needs dist/ (#821)
+		cmds.push(pm.script('publint'))
 	}
 	return cmds.length >= 2 ? cmds.join(' && ') : null
 }
