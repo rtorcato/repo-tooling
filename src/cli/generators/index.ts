@@ -9,6 +9,7 @@ import { packageManagerOf } from '../../base/package-manager.js'
 import type { ProjectConfig } from '../commands/setup.js'
 import { installAiSetup } from './agent-rules.js'
 import { bundlerNeedsEsbuild, ensureBuildApprovals, generateBuildConfigs } from './build.js'
+import { ensureBunInstallPolicy, ensureTrustedDependencies } from './bun-install-policy.js'
 import { ensurePnpmSettings, familyGlob } from './pnpm-workspace.js'
 import { generateGitConfigs } from './git.js'
 import { generateGitHubActions } from './github-actions.js'
@@ -162,6 +163,13 @@ export async function generateConfigs(
 			name?: unknown
 		}
 		await ensurePnpmSettings(targetDir, bundlerNeedsEsbuild(config), familyGlob(name))
+	} else {
+		// What replaces them for Bun (#1182): install policy in bunfig.toml and build
+		// approvals in package.json. Run once the workspace writers above are done, so
+		// the own-package list sees the apps/* workspace the treeshake check added.
+		const pkg = (await fs.readJson(path.join(targetDir, 'package.json'))) as Record<string, unknown>
+		await ensureTrustedDependencies(targetDir, bundlerNeedsEsbuild(config))
+		await ensureBunInstallPolicy(targetDir, pkg)
 	}
 
 	// Turborepo task pipeline (pnpm-workspace monorepos, when opted-in)

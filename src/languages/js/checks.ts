@@ -19,6 +19,12 @@ import {
 	familyGlob,
 	missingPnpmSettings,
 } from '../../cli/generators/pnpm-workspace.js'
+import {
+	BUNFIG_FILE,
+	missingBunSettings,
+	missingTrustedDependencies,
+	ownScopedPackages,
+} from '../../cli/generators/bun-install-policy.js'
 import type { CheckResult } from '../../base/types.js'
 import { parseJsonc } from '../../cli/utils/jsonc.js'
 import { NEWEST_NODE, nodeMatrix } from './ci.js'
@@ -364,7 +370,9 @@ export async function usesPnpm(dir: string, pkg: Pkg | null): Promise<boolean> {
  */
 export async function checkPackageManager(dir: string, pkg: Pkg | null): Promise<CheckResult> {
 	const check = 'packageManager'
-	if (!(await usesPnpm(dir, pkg))) {
+	const manager = await detectPackageManager(dir, pkg)
+	if (manager === 'bun') return checkBunPackageManager(pkg)
+	if (manager !== 'pnpm') {
 		return { check, status: 'ok', detail: 'not a pnpm repo' }
 	}
 	const declared = (pkg?.packageManager as string | undefined) ?? ''
@@ -376,6 +384,33 @@ export async function checkPackageManager(dir: string, pkg: Pkg | null): Promise
 		status: 'drift',
 		detail: 'packageManager not set in package.json',
 		hint: `Run \`npx ${PACKAGE} fix engines\` to pin the pnpm version CI resolves`,
+	}
+}
+
+/**
+ * The Bun half of `checkPackageManager` (#1182): `oven-sh/setup-bun` reads the
+ * same field to pick the Bun version, so a Bun repo needs `bun@x.y.z` in it.
+ * A `pnpm@` pin left in a repo that asks for Bun is drift too.
+ */
+function checkBunPackageManager(pkg: Pkg | null): CheckResult {
+	const check = 'packageManager'
+	const declared = ((pkg?.packageManager as string | undefined) ?? '').trim()
+	if (declared.startsWith('bun@')) {
+		return { check, status: 'ok', detail: `packageManager = ${declared}` }
+	}
+	if (declared !== '') {
+		return {
+			check,
+			status: 'drift',
+			detail: `packageManager = ${declared}, but the repo installs with Bun`,
+			hint: 'Set packageManager to bun@x.y.z (the Bun version CI should run) by hand',
+		}
+	}
+	return {
+		check,
+		status: 'drift',
+		detail: 'packageManager not set in package.json',
+		hint: `Run \`npx ${PACKAGE} fix engines\` to pin the Bun version CI resolves`,
 	}
 }
 
@@ -1611,6 +1646,81 @@ export async function checkPnpmWorkspace(dir: string, pkg: Pkg | null): Promise<
 		status: exists ? 'drift' : 'optional-missing',
 		detail: `missing ${missing.join(', ')}`,
 		hint,
+	}
+}
+
+/**
+ * The Bun install policy repo-tooling manages (#1182): the `[install]` settings in
+ * `bunfig.toml`. Only called for a Bun repo, the counterpart of `pnpm settings`.
+ */
+export async function checkBunSettings(dir: string, pkg: Pkg | null): Promise<CheckResult> {
+	const check = 'bun settings'
+	const file = path.join(dir, BUNFIG_FILE)
+	const exists = await fs.pathExists(file)
+	const toml = exists ? await fs.readFile(file, 'utf-8') : ''
+	const missing = missingBunSettings(toml, await ownScopedPackages(dir, pkg))
+	if (missing.length === 0) {
+		return { check, status: 'ok', detail: `${BUNFIG_FILE} carries the managed [install] settings` }
+	}
+	return {
+		check,
+		// A repo with no bunfig.toml at all hasn't drifted: it never opted in.
+		status: exists ? 'drift' : 'optional-missing',
+		detail: `missing ${missing.join(', ')}`,
+		hint: `Run \`npx ${PACKAGE} fix bun-install\` to merge them in`,
+	}
+}
+
+/**
+ * Build approvals for Bun (#1182), the counterpart of `pnpm build approvals`.
+ * Bun skips a dependency's install scripts unless it is trusted, and a
+ * `trustedDependencies` list in package.json replaces Bun's built-in one. So:
+ * a bundler that pulls in esbuild without `esbuild` listed is drift, and, once a
+ * list exists, an installed direct dependency with an install script that is not
+ * on it is reported as one that will not run. Nothing fails the install, so the
+ * second is never worse than `optional-missing`.
+ */
+export async function checkBunBuildApprovals(dir: string, pkg: Pkg | null): Promise<CheckResult> {
+	const check = 'bun build approvals'
+	const deps = allDeps(pkg)
+	const missing = missingTrustedDependencies(pkg, dependsOnEsbuild(deps))
+	if (missing.length > 0) {
+		return {
+			check,
+			status: 'drift',
+			detail: `trustedDependencies does not list ${missing.join(', ')}`,
+			hint: `Run \`npx ${PACKAGE} fix bun-install\` to add it (existing entries are kept)`,
+		}
+	}
+
+	const trusted = Array.isArray(pkg?.trustedDependencies)
+		? (pkg.trustedDependencies as string[])
+		: null
+	const modulesDir = path.join(dir, 'node_modules')
+	if (!trusted || !(await fs.pathExists(modulesDir))) {
+		return { check, status: 'ok', detail: 'no trustedDependencies list to compare against' }
+	}
+	const skipped: string[] = []
+	for (const name of Object.keys(deps)) {
+		if (trusted.includes(name)) continue
+		const depPkgPath = path.join(modulesDir, name, 'package.json')
+		if (!(await fs.pathExists(depPkgPath))) continue
+		const scripts =
+			(
+				(await fs.readJson(depPkgPath).catch(() => null)) as {
+					scripts?: Record<string, string>
+				} | null
+			)?.scripts ?? {}
+		if (BUILD_LIFECYCLE_SCRIPTS.some((s) => scripts[s])) skipped.push(name)
+	}
+	if (skipped.length === 0) {
+		return { check, status: 'ok', detail: 'every dependency with a build script is trusted' }
+	}
+	return {
+		check,
+		status: 'optional-missing',
+		detail: `${skipped.length} dependenc${skipped.length === 1 ? 'y' : 'ies'} with build scripts Bun will not run: ${skipped.join(', ')}`,
+		hint: 'Add each one that needs its install script to `trustedDependencies` in package.json. The list replaces Bun’s built-in one, so name every package whose script must run.',
 	}
 }
 

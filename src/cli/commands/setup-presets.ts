@@ -578,7 +578,7 @@ export function computeFileList(config: ProjectConfig): string[] {
 	if (config.turborepo) files.push('turbo.json')
 	if (config.nx) files.push('nx.json')
 	if (config.tailwind) files.push('postcss.config.mjs', 'src/styles/globals.css')
-	if (config.bun) files.push('bunfig.toml')
+	if (config.bun || config.packageManager === 'bun') files.push('bunfig.toml')
 	// Only written into a directory with no src/ or app/ yet (#821).
 	for (const rel of Object.keys(starterFiles(config))) {
 		if (!files.includes(rel)) files.push(rel)
