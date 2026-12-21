@@ -5,6 +5,7 @@ import { generatePythonProject } from '../../languages/python/scaffold.js'
 import { generateGoProject } from '../../languages/go/scaffold.js'
 import { generateRustProject } from '../../languages/rust/scaffold.js'
 import { generateSwiftProject } from '../../languages/swift/scaffold.js'
+import { packageManagerOf } from '../../base/package-manager.js'
 import type { ProjectConfig } from '../commands/setup.js'
 import { installAiSetup } from './agent-rules.js'
 import { bundlerNeedsEsbuild, ensureBuildApprovals, generateBuildConfigs } from './build.js'
@@ -66,13 +67,14 @@ export async function generateConfigs(
 	// Decided before anything below writes into src/ (tailwind does), so a repo
 	// that already has source never gets starter files mixed into it (#821).
 	const writeStarter = !(await hasSource(targetDir))
+	const pm = packageManagerOf(config)
 
 	// Generate package.json (must run before generateMiscBaseline,
 	// which sets engines.node on the resulting file)
 	await generatePackageJson(config, targetDir)
 
 	// Universal baseline: .editorconfig, .nvmrc, engines.node, knip.json
-	await generateMiscBaseline(targetDir)
+	await generateMiscBaseline(targetDir, pm)
 
 	// Bundle-size budget for publishable libraries. getScripts() emits the
 	// matching `size-limit` script, so the budget is runnable from the first
@@ -129,11 +131,12 @@ export async function generateConfigs(
 				workspaceName: config.projectName,
 				allowedSubpath: defaultAllowed,
 				forbiddenSubpaths: allCandidates.filter((s) => s !== defaultAllowed),
+				packageManager: pm,
 			})
 			// treeshake-check writes pnpm-workspace.yaml; regenerate knip so it
 			// picks up the workspaces form (the baseline pass above ran before the
 			// workspace file existed and emitted the flat single-package form).
-			await generateKnipConfig(targetDir)
+			await generateKnipConfig(targetDir, pm)
 		}
 	}
 
@@ -153,8 +156,13 @@ export async function generateConfigs(
 	// basename, while generatePackageJson preserves an existing scoped `name`.
 	// doctor derives the glob from that same field, so reading the basename left
 	// the two disagreeing on every scoped repo (#573).
-	const { name } = (await fs.readJson(path.join(targetDir, 'package.json'))) as { name?: unknown }
-	await ensurePnpmSettings(targetDir, bundlerNeedsEsbuild(config), familyGlob(name))
+	// Bun has no workspace settings file: its workspaces live in package.json (#1181).
+	if (pm === 'pnpm') {
+		const { name } = (await fs.readJson(path.join(targetDir, 'package.json'))) as {
+			name?: unknown
+		}
+		await ensurePnpmSettings(targetDir, bundlerNeedsEsbuild(config), familyGlob(name))
+	}
 
 	// Turborepo task pipeline (pnpm-workspace monorepos, when opted-in)
 	if (config.turborepo) {

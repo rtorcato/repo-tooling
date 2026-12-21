@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import fs from '../../base/safe-fs.js'
+import { detectPackageManagerIn, type PackageManager } from '../../base/package-manager.js'
 import type { ProjectConfig } from '../commands/setup.js'
 
 /**
@@ -8,6 +9,12 @@ import type { ProjectConfig } from '../commands/setup.js'
  * `pnpm@x.y.z` — a range is rejected — so this has to be a concrete version.
  */
 export const PNPM_FALLBACK_VERSION = '11.1.3'
+
+/**
+ * Only used when Bun isn't on PATH to ask. `oven-sh/setup-bun` reads
+ * `package.json#packageManager` and needs an exact `bun@x.y.z`.
+ */
+export const BUN_FALLBACK_VERSION = '1.5.0'
 
 const EDITORCONFIG_CONTENT = `root = true
 
@@ -296,6 +303,31 @@ export function detectPnpmVersion(): string | null {
 	}
 }
 
+/** The Bun this machine runs, or null when Bun isn't on PATH. */
+export function detectBunVersion(): string | null {
+	try {
+		const out = execFileSync('bun', ['--version'], {
+			encoding: 'utf-8',
+			stdio: ['ignore', 'pipe', 'ignore'],
+		})
+		return /^\s*(\d+\.\d+\.\d+)/.exec(out)?.[1] ?? null
+	} catch {
+		return null
+	}
+}
+
+/** The version of `pm` this machine runs, or null when it isn't on PATH. */
+export function detectPackageManagerVersion(pm: PackageManager): string | null {
+	return pm === 'bun' ? detectBunVersion() : detectPnpmVersion()
+}
+
+/** What goes after `<pm>@` in `package.json#packageManager`: the detected version, else a fallback. */
+export function packageManagerPinVersion(pm: PackageManager): string {
+	return (
+		detectPackageManagerVersion(pm) ?? (pm === 'bun' ? BUN_FALLBACK_VERSION : PNPM_FALLBACK_VERSION)
+	)
+}
+
 /**
  * True when some workflow runs `pnpm/action-setup` with no `version:` input —
  * the only case where the action needs `packageManager` to resolve pnpm (#779).
@@ -338,11 +370,14 @@ export async function pnpmSetupNeedsVersion(targetDir: string): Promise<boolean>
  * was current when this file was last touched. `PNPM_FALLBACK_VERSION` is only
  * for a machine with no pnpm on PATH, and corepack will fetch it either way.
  *
+ * With `pm` 'bun' it pins `bun@x.y.z` instead, which `oven-sh/setup-bun` reads (#1181).
+ *
  * @returns 'added' | 'already-set' | 'no-package-json'
  */
 export async function ensurePackageManager(
 	targetDir: string,
-	version = detectPnpmVersion() ?? PNPM_FALLBACK_VERSION
+	version?: string,
+	pm: PackageManager = 'pnpm'
 ): Promise<EnsureEnginesResult> {
 	const pkgPath = path.join(targetDir, 'package.json')
 	if (!(await fs.pathExists(pkgPath))) return 'no-package-json'
@@ -352,7 +387,7 @@ export async function ensurePackageManager(
 		return 'already-set'
 	}
 
-	pkg.packageManager = `pnpm@${version}`
+	pkg.packageManager = `${pm}@${version ?? packageManagerPinVersion(pm)}`
 	await fs.writeJson(pkgPath, pkg, { spaces: 2 })
 	return 'added'
 }
@@ -392,7 +427,7 @@ export function parseWorkspacePackages(yaml: string): string[] {
 	return globs
 }
 
-async function buildKnipConfig(targetDir: string) {
+async function buildKnipConfig(targetDir: string, pm: PackageManager | null) {
 	const pkgPath = path.join(targetDir, 'package.json')
 	let multiEntry = false
 	if (await fs.pathExists(pkgPath)) {
@@ -422,11 +457,26 @@ async function buildKnipConfig(targetDir: string) {
 		return { $schema, workspaces }
 	}
 
+	// Bun keeps its workspaces in package.json rather than a workspace file (#1181).
+	if (pm === 'bun' && (await fs.pathExists(pkgPath))) {
+		const { workspaces: declared } = (await fs.readJson(pkgPath)) as { workspaces?: unknown }
+		const globs = (Array.isArray(declared) ? declared : []).filter(
+			(g): g is string => typeof g === 'string'
+		)
+		if (globs.length > 0) {
+			const workspaces: Record<string, unknown> = { '.': { entry, project } }
+			for (const glob of globs) workspaces[glob] = {}
+			return { $schema, workspaces }
+		}
+	}
+
 	return { $schema, entry, project }
 }
 
-export async function generateKnipConfig(targetDir: string) {
-	const config = await buildKnipConfig(targetDir)
+/** `pm` is what the caller already knows (setup); without it the directory says. */
+export async function generateKnipConfig(targetDir: string, pm?: PackageManager | null) {
+	const resolved = pm === undefined ? await detectPackageManagerIn(targetDir) : pm
+	const config = await buildKnipConfig(targetDir, resolved)
 	await fs.writeJson(path.join(targetDir, 'knip.json'), config, { spaces: 2 })
 }
 
@@ -464,9 +514,9 @@ export async function generateCodeowners(targetDir: string): Promise<string> {
 	return '.github/CODEOWNERS'
 }
 
-export async function generateMiscBaseline(targetDir: string) {
+export async function generateMiscBaseline(targetDir: string, pm?: PackageManager | null) {
 	await generateEditorConfig(targetDir)
 	await generateNvmrc(targetDir)
 	await ensureEnginesNode(targetDir)
-	await generateKnipConfig(targetDir)
+	await generateKnipConfig(targetDir, pm)
 }

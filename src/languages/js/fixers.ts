@@ -40,7 +40,8 @@ import {
 import { hasBin, hasCommitlint, nodeFloorOf, renderReleaseWorkflow, scriptsOf } from './ci.js'
 import { CHANGESETS_MIGRATE_FIXER } from './changesets-migrate.js'
 import { NPM_OIDC_CHECK, NPM_TRUST_FIXER } from './npm-trust.js'
-import { allDeps, presetExtendedBy, usesPnpm } from './checks.js'
+import { detectPackageManager, packageManagerCommands } from '../../base/package-manager.js'
+import { allDeps, presetExtendedBy } from './checks.js'
 import {
 	SIZE_LIMIT_PRESET,
 	SIZE_LIMIT_SCRIPTS,
@@ -169,6 +170,11 @@ function detectBundler(deps: Record<string, string>, dir?: string): ProjectConfi
 				(dir !== undefined && BUNDLER_CONFIGS[b].some((f) => fs.existsSync(path.join(dir, f))))
 		) ?? 'none'
 	)
+}
+
+/** The command table of the repo's package manager; pnpm when nothing says otherwise (#1181). */
+async function repoCommands(targetDir: string, pkg: Pkg | null) {
+	return packageManagerCommands((await detectPackageManager(targetDir, pkg)) ?? 'pnpm')
 }
 
 /** Exported so doctor can render the preset ci.yml it compares against (#349). */
@@ -554,7 +560,11 @@ export const FIXERS: Fixer[] = [
 			const includeTreeshake = await fs.pathExists(
 				path.join(targetDir, 'apps', 'treeshake-check', 'check.mjs')
 			)
-			const verify = composeVerifyScriptFromPkg(pkg, { includeTreeshake })
+			const pm = await repoCommands(targetDir, pkg)
+			const verify = composeVerifyScriptFromPkg(pkg, {
+				includeTreeshake,
+				packageManager: pm.name,
+			})
 			if (!verify) {
 				console.error(
 					chalk.gray(
@@ -567,9 +577,9 @@ export const FIXERS: Fixer[] = [
 			const scripts = { ...((updated.scripts as Record<string, string> | undefined) ?? {}) }
 			scripts.verify = verify
 			if (includeTreeshake && !scripts.treeshake) {
-				scripts.treeshake = 'pnpm --filter=*treeshake-check run check'
+				scripts.treeshake = pm.filter('*treeshake-check', 'check')
 				if (!scripts.pretreeshake) {
-					scripts.pretreeshake = scripts.build ? 'pnpm build' : 'echo "no build step"'
+					scripts.pretreeshake = scripts.build ? pm.script('build') : 'echo "no build step"'
 				}
 			}
 			updated.scripts = scripts
@@ -603,7 +613,9 @@ export const FIXERS: Fixer[] = [
 			}
 			if (written.includes('package.json')) {
 				console.error(
-					chalk.dim('   reminder: run `pnpm install` to install the release dependencies')
+					chalk.dim(
+						`   reminder: run \`${(await repoCommands(targetDir, pkg)).install}\` to install the release dependencies`
+					)
 				)
 			}
 			return { filesWritten: written }
@@ -877,12 +889,14 @@ export const FIXERS: Fixer[] = [
 		async run({ targetDir, pkg }) {
 			// Same concern as engines.node — declaring the toolchain the repo
 			// expects. `fix github-actions` also pins it, but only reaches repos
-			// whose ci.yml is already drifted (#372). Guarded on pnpm because the
-			// value we write is a pnpm range; an npm or yarn repo must not get one.
+			// whose ci.yml is already drifted (#372). Guarded on pnpm or Bun because
+			// the value we write is one of theirs; an npm or yarn repo must not get one.
 			const engines = await ensureEnginesNode(targetDir)
-			const manager = (await usesPnpm(targetDir, pkg))
-				? await ensurePackageManager(targetDir)
-				: 'already-set'
+			const detected = await detectPackageManager(targetDir, pkg)
+			const manager =
+				detected === 'pnpm' || detected === 'bun'
+					? await ensurePackageManager(targetDir, undefined, detected)
+					: 'already-set'
 			const changed = engines === 'added' || manager === 'added'
 			return { filesWritten: changed ? ['package.json'] : [] }
 		},
@@ -1059,7 +1073,7 @@ export const FIXERS: Fixer[] = [
 			const scripts = { ...((updated.scripts as Record<string, string> | undefined) ?? {}) }
 			scripts.attw = isEsmOnly(pkg) ? 'attw --pack --profile esm-only' : 'attw --pack'
 			if (scripts.verify && !/\battw\b/.test(scripts.verify)) {
-				scripts.verify = `${scripts.verify} && pnpm attw`
+				scripts.verify = `${scripts.verify} && ${(await repoCommands(targetDir, pkg)).script('attw')}`
 			}
 			updated.scripts = scripts
 
@@ -1089,7 +1103,7 @@ export const FIXERS: Fixer[] = [
 			const scripts = { ...((updated.scripts as Record<string, string> | undefined) ?? {}) }
 			scripts.publint = 'publint --strict'
 			if (scripts.verify && !/\bpublint\b/.test(scripts.verify)) {
-				scripts.verify = `${scripts.verify} && pnpm publint`
+				scripts.verify = `${scripts.verify} && ${(await repoCommands(targetDir, pkg)).script('publint')}`
 			}
 			updated.scripts = scripts
 
@@ -1150,7 +1164,11 @@ export const FIXERS: Fixer[] = [
 			devDeps['@rtorcato/repo-tooling'] = await getToolRange()
 			updated.devDependencies = devDeps
 			await fs.writeJson(pkgPath, updated, { spaces: 2 })
-			console.error(chalk.dim('   reminder: run `pnpm install` to install the new dep'))
+			console.error(
+				chalk.dim(
+					`   reminder: run \`${(await repoCommands(targetDir, pkg)).install}\` to install the new dep`
+				)
+			)
 			return { filesWritten: ['package.json'] }
 		},
 	},

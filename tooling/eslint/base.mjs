@@ -59,6 +59,7 @@ export default tseslint.config(
 			'out', //for next js static builds
 			'.next',
 			'pnpm-lock.yaml',
+			'bun.lock',
 			'node_modules',
 			'.react-email',
 		],

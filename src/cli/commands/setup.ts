@@ -9,7 +9,9 @@ import {
 	isPackageManager,
 	PACKAGE_MANAGERS,
 	type PackageManager,
+	packageManagerCommands,
 	packageManagerConflicts,
+	packageManagerOf,
 } from '../../base/package-manager.js'
 import { setWriteRoot } from '../../base/safe-fs.js'
 import { collectSecretUses, requiredSecrets, secretHints } from '../../base/secrets.js'
@@ -21,7 +23,7 @@ import {
 import { LANGUAGES, type LanguageModule } from '../../languages/registry.js'
 import { pythonNameProblem } from '../../languages/python/scaffold.js'
 import { generateConfigs } from '../generators/index.js'
-import { detectPnpmVersion } from '../generators/misc.js'
+import { detectBunVersion, detectPnpmVersion } from '../generators/misc.js'
 import { detectLanguage } from '../utils/detect-language.js'
 import { formatGeneratedFiles } from '../utils/format.js'
 import { installDependencies } from '../utils/install.js'
@@ -356,19 +358,6 @@ export async function setupProject(options: SetupOptions) {
 			process.exitCode = 1
 			return
 		}
-		// The setting exists, but no generator reads it yet: the Bun scaffold lands in the
-		// next steps of #1179. Writing a repo that records `bun` next to pnpm files would be
-		// worse than refusing, so only the preview works until then.
-		if (config.packageManager === 'bun' && !dryRun) {
-			console.error(
-				chalk.red("\n❌ packageManager 'bun' can only be previewed with --dry-run for now.")
-			)
-			console.error(
-				chalk.gray('   The Bun scaffold is not written yet (#1179). Use pnpm to scaffold.\n')
-			)
-			process.exitCode = 1
-			return
-		}
 		// `--config` can name a language with no scaffolder; falling through would
 		// write a package.json into a Gradle repo.
 		if (config.language === 'kotlin') return explainNotScaffoldable(LANGUAGES.kotlin)
@@ -434,10 +423,16 @@ export async function setupProject(options: SetupOptions) {
 		// Swift, Python, Go and Rust have their own toolchains; pnpm is for the JS path only.
 		const install = !options.skipInstall && !nativeToolchain(config)
 		// Check before writing a file, so a missing pnpm leaves nothing half-done (#825).
-		if (install && !detectPnpmVersion()) {
-			console.error(chalk.red('\n❌ pnpm is not on PATH, and setup installs with it.'))
+		const pm = packageManagerCommands(packageManagerOf(config))
+		if (install && !(pm.name === 'bun' ? detectBunVersion() : detectPnpmVersion())) {
+			console.error(chalk.red(`\n❌ ${pm.name} is not on PATH, and setup installs with it.`))
+			// Corepack can't install Bun (nodejs/corepack#295), so there is no `corepack enable` hint for it.
 			console.error(
-				chalk.gray('   Run `corepack enable` (or install pnpm), or re-run with --skip-install.\n')
+				chalk.gray(
+					pm.name === 'bun'
+						? '   Install Bun (https://bun.sh), or re-run with --skip-install.\n'
+						: '   Run `corepack enable` (or install pnpm), or re-run with --skip-install.\n'
+				)
 			)
 			process.exitCode = 1
 			return
@@ -481,29 +476,29 @@ export async function setupProject(options: SetupOptions) {
 			if (!(await installDependencies(config, targetDir))) {
 				console.error(
 					chalk.red(
-						`\n❌ Setup incomplete: the files are in ${targetDir}, but dependencies did not install. Fix the error above and run \`pnpm install\` there.\n`
+						`\n❌ Setup incomplete: the files are in ${targetDir}, but dependencies did not install. Fix the error above and run \`${pm.install}\` there.\n`
 					)
 				)
 				process.exitCode = 1
 				return
 			}
 			// Format now that the linter/formatter is installed, so the scaffold
-			// passes its own `pnpm check` out of the box (templates are written by
+			// passes its own `check` out of the box (templates are written by
 			// hand and don't match biome/prettier whitespace).
 			await formatGeneratedFiles(config, targetDir)
 		} else if (!nativeToolchain(config)) {
 			// Formatting needs the installed formatter, so it was skipped above and
-			// `pnpm check` fails until it runs (#821).
+			// `check` fails until it runs (#821).
 			const format =
 				config.linting.tool === 'eslint'
-					? 'pnpm format && pnpm lint:fix'
+					? `${pm.script('format')} && ${pm.script('lint:fix')}`
 					: config.linting.tool === 'none'
 						? null
-						: 'pnpm check:fix'
+						: pm.script('check:fix')
 			if (format) {
 				console.log(
 					chalk.yellow(
-						`\n⚠️  --skip-install skipped formatting. Run \`pnpm install && ${format}\` before \`pnpm check\`.`
+						`\n⚠️  --skip-install skipped formatting. Run \`${pm.install} && ${format}\` before \`${pm.script('check')}\`.`
 					)
 				)
 			}
@@ -1056,6 +1051,9 @@ async function showNextSteps(config: ProjectConfig, targetDir: string) {
 		)
 	}
 
+	const pm = packageManagerCommands(packageManagerOf(config))
+	// `pnpm biome check .` and `bunx biome check .`: a binary, not a package.json script.
+	const bin = (cmd: string) => (pm.name === 'bun' ? `bunx ${cmd}` : `pnpm ${cmd}`)
 	// Every step in the else-branch names a pnpm script. Swift's equivalents are
 	// SwiftPM and SwiftLint commands — and neither tool ships with the scaffold,
 	// so the last line is how to get them.
@@ -1097,12 +1095,12 @@ async function showNextSteps(config: ProjectConfig, targetDir: string) {
 
 		if (config.linting.tool !== 'none') {
 			steps.push(
-				`🔍 Run linting with: ${config.linting.tool === 'biome' ? 'pnpm biome check .' : 'pnpm eslint .'}`
+				`🔍 Run linting with: ${bin(config.linting.tool === 'biome' ? 'biome check .' : 'eslint .')}`
 			)
 		}
 
 		if (config.testing.framework !== 'none') {
-			steps.push(`🧪 Run tests with: pnpm ${config.testing.framework}`)
+			steps.push(`🧪 Run tests with: ${bin(config.testing.framework)}`)
 		}
 
 		if (config.gitHooks) {

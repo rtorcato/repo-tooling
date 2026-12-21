@@ -18,6 +18,7 @@
       "!**/.github",
       "!**/.vscode",
       "!**/pnpm-lock.yaml",
+      "!**/bun.lock",
       "!**/CHANGELOG.md"
     ]
   },

@@ -1,11 +1,14 @@
 import path from 'node:path'
 import fs from '../../base/safe-fs.js'
+import type { PackageManager } from '../../base/package-manager.js'
 
 export interface TreeshakeOptions {
 	workspaceName: string
 	allowedSubpath: string
 	forbiddenSubpaths: string[]
 	appDir?: string
+	/** `bun` declares the apps/* workspace in package.json instead of pnpm-workspace.yaml (#1181). */
+	packageManager?: PackageManager
 }
 
 export interface SubpathInference {
@@ -124,6 +127,24 @@ async function ensureWorkspaceYaml(targetDir: string): Promise<string | null> {
 	return 'pnpm-workspace.yaml'
 }
 
+/**
+ * Bun's counterpart of `ensureWorkspaceYaml`: declare `apps/*` in the root
+ * package.json `workspaces`, keeping whatever globs are already there. Returns
+ * 'package.json' when it changed, else null.
+ */
+async function ensureWorkspacesField(targetDir: string): Promise<string | null> {
+	const pkgPath = path.join(targetDir, 'package.json')
+	if (!(await fs.pathExists(pkgPath))) return null
+	const pkg = (await fs.readJson(pkgPath)) as Record<string, unknown>
+	const declared = pkg.workspaces
+	const globs = Array.isArray(declared) ? (declared as unknown[]) : []
+	if (!Array.isArray(declared) && declared !== undefined) return null // the { packages } form is the repo's own
+	if (globs.includes('apps/*')) return null
+	pkg.workspaces = [...globs, 'apps/*']
+	await fs.writeJson(pkgPath, pkg, { spaces: 2 })
+	return 'package.json'
+}
+
 export async function generateTreeshakeCheck(
 	targetDir: string,
 	opts: TreeshakeOptions
@@ -163,7 +184,10 @@ export async function generateTreeshakeCheck(
 		path.join(appDir, 'src', 'entry.ts'),
 	]
 
-	const workspaceFile = await ensureWorkspaceYaml(targetDir)
+	const workspaceFile =
+		opts.packageManager === 'bun'
+			? await ensureWorkspacesField(targetDir)
+			: await ensureWorkspaceYaml(targetDir)
 	if (workspaceFile) written.push(workspaceFile)
 
 	return written

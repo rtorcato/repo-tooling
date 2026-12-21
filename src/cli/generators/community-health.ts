@@ -1,5 +1,10 @@
 import path from 'node:path'
 import fs from '../../base/safe-fs.js'
+import {
+	detectPackageManagerIn,
+	forPackageManager,
+	type PackageManager,
+} from '../../base/package-manager.js'
 import { detectAuditLanguage } from '../utils/detect-language.js'
 
 const CONTRIBUTING_NEUTRAL = `# Contributing
@@ -198,13 +203,16 @@ function filesFor(neutral: boolean): ReadonlyArray<{ rel: string; content: strin
  */
 export async function generateCommunityHealth(
 	targetDir: string,
-	opts: { neutral?: boolean } = {}
+	opts: { neutral?: boolean; packageManager?: PackageManager } = {}
 ): Promise<string[]> {
 	// A repo with no language marker gets no JS tooling assumptions (#1008).
 	const neutral =
 		opts.neutral ?? ['unknown', 'kotlin'].includes(await detectAuditLanguage(targetDir))
+	// The templates name pnpm; a Bun repo gets its own commands (#1181).
+	const pm = opts.packageManager ?? (await detectPackageManagerIn(targetDir)) ?? 'pnpm'
 	const written: string[] = []
-	for (const { rel, content } of filesFor(neutral)) {
+	for (const { rel, content: template } of filesFor(neutral)) {
+		const content = forPackageManager(template, pm)
 		const filepath = path.join(targetDir, rel)
 		if (await fs.pathExists(filepath)) continue
 		await fs.ensureDir(path.dirname(filepath))

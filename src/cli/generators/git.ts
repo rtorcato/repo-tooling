@@ -1,11 +1,18 @@
 import fs from '../../base/safe-fs.js'
 import path from 'node:path'
 import { hookHasUncommented } from '../../base/checks.js'
+import {
+	detectPackageManagerIn,
+	packageManagerCommands,
+	type PackageManager,
+} from '../../base/package-manager.js'
 import type { ProjectConfig } from '../commands/setup.js'
 import { VITE_HOOKS_DIR } from './vite-plus.js'
 
-const PRE_PUSH_HOOK_CONTENT = `echo "🔍 Running pre-push verify..."
-pnpm verify
+/** The pre-push hook body; the `pnpm` text is what every existing pnpm repo has. */
+function prePushHookContent(pm: PackageManager): string {
+	return `echo "🔍 Running pre-push verify..."
+${packageManagerCommands(pm).script('verify')}
 STATUS=$?
 if [ $STATUS -ne 0 ]; then
   echo "❌ Verify failed — push aborted."
@@ -13,6 +20,10 @@ if [ $STATUS -ne 0 ]; then
 fi
 echo "✅ Verify passed — pushing."
 `
+}
+
+/** Matches the verify command in a hook, whichever manager wrote it. */
+const VERIFY_COMMAND = /\b(?:pnpm|bun run)\s+verify\b/
 
 export async function generateGitConfigs(config: ProjectConfig, targetDir: string) {
 	if (config.gitHooks) {
@@ -46,7 +57,7 @@ export async function generateHuskyConfig(config: ProjectConfig, targetDir: stri
 		const pkg = (await fs.readJson(pkgPath)) as Record<string, unknown>
 		const scripts = (pkg.scripts as Record<string, string> | undefined) ?? {}
 		if (scripts.verify) {
-			await generatePrePushHook(targetDir)
+			await generatePrePushHook(targetDir, config.packageManager)
 		}
 	}
 
@@ -90,22 +101,23 @@ export async function generateViteHooks(targetDir: string) {
 		if (pkg.scripts?.verify) {
 			await ensureHookRuns(
 				path.join(dir, 'pre-push'),
-				/\bpnpm\s+verify\b/,
-				PRE_PUSH_HOOK_CONTENT,
+				VERIFY_COMMAND,
+				prePushHookContent('pnpm'),
 				'pnpm verify\n'
 			)
 		}
 	}
 }
 
-export async function generatePrePushHook(targetDir: string) {
+export async function generatePrePushHook(targetDir: string, pm?: PackageManager | null) {
 	const huskyDir = path.join(targetDir, '.husky')
 	await fs.ensureDir(huskyDir)
+	const manager = pm ?? (await detectPackageManagerIn(targetDir)) ?? 'pnpm'
 	await ensureHookRuns(
 		path.join(huskyDir, 'pre-push'),
-		/\bpnpm\s+verify\b/,
-		PRE_PUSH_HOOK_CONTENT,
-		'pnpm verify\n'
+		VERIFY_COMMAND,
+		prePushHookContent(manager),
+		`${packageManagerCommands(manager).script('verify')}\n`
 	)
 }
 
@@ -266,6 +278,13 @@ coverage/
 # TypeScript
 *.tsbuildinfo
 `
+
+	// pnpm's store and debug log mean nothing in a Bun repo (#1181).
+	if (config.packageManager === 'bun') {
+		gitignoreContent = gitignoreContent
+			.replace('node_modules/\n.pnpm-store\n', 'node_modules/\n')
+			.replace('yarn-error.log*\npnpm-debug.log*\n', 'yarn-error.log*\n')
+	}
 
 	// Add framework-specific ignores
 	if (config.projectType === 'nextjs-app') {

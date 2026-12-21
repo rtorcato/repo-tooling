@@ -14,6 +14,7 @@
 import path from 'node:path'
 import chalk from 'chalk'
 import fs from './safe-fs.js'
+import { detectPackageManagerIn, packageManagerCommands } from './package-manager.js'
 import { installAgentRules, installAiSetup } from '../cli/generators/agent-rules.js'
 import { generateCommunityHealth } from '../cli/generators/community-health.js'
 import { generateCommitlintConfig } from '../cli/generators/git.js'
@@ -185,7 +186,8 @@ export const BASE_FIXERS: Fixer[] = [
 		async run({ targetDir }) {
 			const filesWritten = await generateCommitlintConfig(targetDir)
 			if (filesWritten.includes('package.json')) {
-				console.error(chalk.dim('   reminder: run `pnpm install` to install commitlint'))
+				const pm = packageManagerCommands((await detectPackageManagerIn(targetDir)) ?? 'pnpm')
+				console.error(chalk.dim(`   reminder: run \`${pm.install}\` to install commitlint`))
 			}
 			return { filesWritten }
 		},

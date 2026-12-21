@@ -1,11 +1,13 @@
 import chalk from 'chalk'
 import fs from '../../base/safe-fs.js'
 import path from 'node:path'
+import { forPackageManager, packageManagerOf } from '../../base/package-manager.js'
 import type { ProjectConfig } from '../commands/setup.js'
 import { buildBadgeBlock, parseRepository } from './badges.js'
 
 export async function generateReadme(config: ProjectConfig, targetDir: string) {
 	const readmePath = path.join(targetDir, 'README.md')
+	const pm = packageManagerOf(config)
 	const badges = config.badges ? await buildReadmeBadgeBlock(config, targetDir) : ''
 
 	const readme = `# ${config.projectName}
@@ -19,14 +21,8 @@ Your project description here.
 ## Installation
 
 \`\`\`bash
-# Using pnpm (recommended)
-pnpm install
-
-# Using npm
-npm install
-
-# Using yarn
-yarn install
+${pm === 'bun' ? '# Using Bun' : '# Using pnpm (recommended)'}
+${pm === 'bun' ? 'bun install' : 'pnpm install\n\n# Using npm\nnpm install\n\n# Using yarn\nyarn install'}
 \`\`\`
 
 ## Development
@@ -112,7 +108,7 @@ message; commitlint enforces the same rules on every commit.
 [Add your license here]
 `
 
-	await writeReadmeUnlessPresent(readmePath, readme)
+	await writeReadmeUnlessPresent(readmePath, forPackageManager(readme, pm))
 }
 
 /**
