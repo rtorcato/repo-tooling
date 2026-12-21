@@ -40,6 +40,8 @@ const FIX_TARGETS: Record<string, string> = {
 	'GitLab CI': 'gitlab-ci',
 	Turborepo: 'turborepo',
 	'pnpm settings': 'pnpm-workspace',
+	'bun settings': 'bun-install',
+	'bun build approvals': 'bun-install',
 	Tailwind: 'tailwind',
 	lockfile: 'lockfile',
 	'.repo-tooling.json': 'lockfile',

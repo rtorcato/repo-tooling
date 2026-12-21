@@ -47,6 +47,7 @@ import {
 	readGithubSnapshot,
 	releasePlugins,
 } from '../../base/github-settings.js'
+import { detectPackageManager } from '../../base/package-manager.js'
 import { setWriteRoot } from '../../base/safe-fs.js'
 import { checkRepositorySecrets, SECRETS_CHECK } from '../../base/secrets.js'
 import { checkMilestones, MILESTONES_CHECK } from '../../base/milestones.js'
@@ -114,6 +115,8 @@ import {
 	checkSizeLimit,
 	checkTailwind,
 	checkBuildApprovals,
+	checkBunBuildApprovals,
+	checkBunSettings,
 	checkPnpmWorkspace,
 	checkTreeshakeSetup,
 	checkTurborepo,
@@ -815,6 +818,11 @@ async function runChecks(
 	results.push(await checkTreeshakeSetup(targetDir, pkg))
 	results.push(await checkPnpmWorkspace(targetDir, pkg))
 	results.push(await checkBuildApprovals(targetDir, pkg))
+	// The Bun counterparts, only for a Bun repo: a pnpm repo's report is unchanged (#1182).
+	if ((await detectPackageManager(targetDir, pkg)) === 'bun') {
+		results.push(await checkBunSettings(targetDir, pkg))
+		results.push(await checkBunBuildApprovals(targetDir, pkg))
+	}
 	results.push(await checkClaudeWorktreeSettings(targetDir, pkg))
 	// Turborepo is monorepo-only — only surface the check when a workspace exists.
 	if (await fs.pathExists(path.join(targetDir, 'pnpm-workspace.yaml'))) {

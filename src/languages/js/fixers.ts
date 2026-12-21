@@ -113,6 +113,10 @@ const VITEST_SCRIPTS: Record<string, string> = {
 	coverage: 'vitest run --coverage',
 }
 import {
+	ensureBunInstallPolicy,
+	ensureTrustedDependencies,
+} from '../../cli/generators/bun-install-policy.js'
+import {
 	WORKSPACE_FILE,
 	dependsOnEsbuild,
 	ensurePnpmSettings,
@@ -801,6 +805,26 @@ export const FIXERS: Fixer[] = [
 				familyGlob(pkg?.name)
 			)
 			return { filesWritten: written ? [written] : [] }
+		},
+	},
+	{
+		target: 'bun-install',
+		description:
+			'Merge the managed Bun install policy into bunfig.toml ([install]) and package.json (trustedDependencies)',
+		appliesTo: ['bun settings', 'bun build approvals'],
+		outputs: ['bunfig.toml', 'package.json (trustedDependencies)'],
+		// safe-merge: an existing value for any managed key is a decision and stays;
+		// only missing keys and names are added.
+		riskLevel: 'safe-merge',
+		canFixDrift: true,
+		async run({ targetDir, pkg }) {
+			const filesWritten: string[] = []
+			if (await ensureTrustedDependencies(targetDir, dependsOnEsbuild(allDeps(pkg)))) {
+				filesWritten.push('package.json')
+			}
+			const bunfig = await ensureBunInstallPolicy(targetDir, pkg)
+			if (bunfig) filesWritten.push(bunfig)
+			return { filesWritten }
 		},
 	},
 	{
