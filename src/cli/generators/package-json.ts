@@ -430,6 +430,13 @@ export function composeVerifyScriptFromPkg(
 	return cmds.length >= 2 ? cmds.join(' && ') : null
 }
 
+/**
+ * What the `reset.d.ts` a TypeScript scaffold copies imports. It's only an
+ * optional peer of repo-tooling, so left out, `knip` fails on an unlisted
+ * dependency and the import resolves to nothing (#1198).
+ */
+const TS_RESET_DEPS = { '@total-typescript/ts-reset': '^0.6.0' }
+
 function getDependencies(config: ProjectConfig): Record<string, string> {
 	// knip is part of the universal baseline (knip.json + `knip` script).
 	const deps: Record<string, string> = { knip: '^6.0.0' }
@@ -443,6 +450,7 @@ function getDependencies(config: ProjectConfig): Record<string, string> {
 	if (config.typescript.enabled) {
 		deps['typescript'] = '^5.9.3'
 		deps['@types/node'] = '^26.0.1'
+		Object.assign(deps, TS_RESET_DEPS)
 	}
 
 	// Linting tools
@@ -572,6 +580,7 @@ function getVitePlusDependencies(config: ProjectConfig): Record<string, string> 
 		typescript: '^5.9.3',
 		'@types/node': '^26.0.1',
 	}
+	if (config.typescript.enabled) Object.assign(deps, TS_RESET_DEPS)
 	if (config.publint) deps['publint'] = '^0.3.0'
 	// Hooks come from `vp config` and `vp staged`, so no husky or lint-staged.
 	if (config.projectType === 'library') {
