@@ -235,6 +235,17 @@ export function inferReleaseConfig(pkg: Pkg, dir: string): ProjectConfig {
 		: config
 }
 
+/**
+ * {@link inferReleaseConfig} plus `packageManager: 'bun'` for a Bun repo, so
+ * `fix github-actions` writes, and doctor compares against, the Bun ci.yml (#1183).
+ */
+export async function inferCiConfig(pkg: Pkg, dir: string): Promise<ProjectConfig> {
+	const config = inferReleaseConfig(pkg, dir)
+	return (await detectPackageManager(dir, pkg)) === 'bun'
+		? { ...config, packageManager: 'bun' }
+		: config
+}
+
 // Where semantic-release can be configured besides a `release` key in package.json.
 const SEMANTIC_RELEASE_CONFIGS = [
 	'release.config.mjs',
@@ -713,6 +724,7 @@ export const FIXERS: Fixer[] = [
 					await fs.writeFile(releasePath, release)
 					const filesWritten = [RELEASE_WORKFLOW]
 					if (
+						(await detectPackageManager(targetDir, pkg)) !== 'bun' &&
 						(await pnpmSetupNeedsVersion(targetDir)) &&
 						(await ensurePackageManager(targetDir)) === 'added'
 					) {
@@ -725,22 +737,22 @@ export const FIXERS: Fixer[] = [
 			// workflow itself is wrong (and got the destructive-overwrite prompt).
 			// A sibling finding — npm OIDC publish — must not take a
 			// customized ci.yml down with it (#349).
-			const filesWritten = await generateGitHubActions(
-				inferReleaseConfig(pkg, targetDir),
-				targetDir,
-				{
-					overwrite: result.check === 'GitHub Actions',
-					// Only reference scripts this repo actually has (#364).
-					scripts: scriptsOf(pkg),
-					bin: hasBin(pkg),
-					commitlint: hasCommitlint(pkg),
-					nodeFloor: nodeFloorOf(pkg),
-				}
-			)
+			const config = await inferCiConfig(pkg, targetDir)
+			const filesWritten = await generateGitHubActions(config, targetDir, {
+				overwrite: result.check === 'GitHub Actions',
+				// Only reference scripts this repo actually has (#364).
+				scripts: scriptsOf(pkg),
+				bin: hasBin(pkg),
+				commitlint: hasCommitlint(pkg),
+				nodeFloor: nodeFloorOf(pkg),
+			})
 			// `pnpm/action-setup` without a `version:` input dies at setup with "No
 			// pnpm version is specified" unless packageManager is set — so pin it
-			// then, and only then; otherwise leave package.json alone (#779).
+			// then, and only then; otherwise leave package.json alone (#779). Never in
+			// a Bun repo: its release.yml is still pnpm, and a `pnpm@` pin would
+			// turn it into a pnpm repo (#1183).
 			if (
+				config.packageManager !== 'bun' &&
 				(await pnpmSetupNeedsVersion(targetDir)) &&
 				(await ensurePackageManager(targetDir)) === 'added'
 			) {

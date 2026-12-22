@@ -7,6 +7,7 @@ import fs from './safe-fs.js'
 import { workspaceGlobs } from '../cli/generators/agent-rules.js'
 import type { GithubRules } from '../cli/utils/lockfile.js'
 import { RELEASE_JOB_GATE, RELEASE_WORKFLOW_HEADER } from './ci.js'
+import { packageManagerCommands } from './package-manager.js'
 import { FixerAbort } from './fixer-abort.js'
 import type { CheckResult } from './types.js'
 
@@ -1318,7 +1319,8 @@ const DEFAULT_PERMISSIONS = ['contents: write', 'issues: write', 'pull-requests:
  * - its `needs:`, job-level `if:` and `concurrency:` go; the triggers and
  *   {@link RELEASE_JOB_GATE} replace them (#790);
  * - it is re-indented to the header's two-space job indent;
- * - an `actions/cache` step keyed on `needs.*` becomes a `pnpm install`;
+ * - an `actions/cache` step keyed on `needs.*` becomes a `pnpm install`, or a
+ *   `bun install` in a job that sets Bun up;
  * - the checkout releases the dispatched branch's tip, with full history;
  * - it gets ci.yml's top-level `permissions:` when it has none, plus
  *   `id-token: write` for OIDC publishing.
@@ -1379,6 +1381,10 @@ export function migrateReleaseJob(
 	}
 
 	const steps = keyAt('steps')
+	// What the job sets up is what's on its runner, whatever the repo is moving to.
+	const pm = /uses:\s*['"]?oven-sh\/setup-bun@/.test(withoutComments(lines.join('\n')))
+		? 'bun'
+		: 'pnpm'
 	// Back to front, so a rewrite never shifts a range still to come.
 	for (const [start, stop] of steps === -1 ? [] : stepRanges(lines, steps).reverse()) {
 		const text = withoutComments(lines.slice(start, stop).join('\n'))
@@ -1389,7 +1395,7 @@ export function migrateReleaseJob(
 				start,
 				stop - start,
 				`${dash}name: 📦 Install dependencies`,
-				`${pad(inner)}run: pnpm install --frozen-lockfile`
+				`${pad(inner)}run: ${packageManagerCommands(pm).frozenInstall}`
 			)
 		} else if (/uses:\s*['"]?actions\/checkout@/.test(text)) {
 			const w = lines.findIndex(

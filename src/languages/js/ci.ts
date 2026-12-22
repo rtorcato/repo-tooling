@@ -2,9 +2,11 @@
  * The JavaScript/TypeScript module's CI contribution (#283): the pnpm/Node
  * steps that used to be baked into the generators' template literals.
  *
- * Everything here is Node-specific — `setup-node`, `pnpm install`, the
- * pnpm-store cache, the `pnpm <script>` commands. The shell around it lives in
- * `src/base/ci.ts` and is shared with Swift/Perl/Python (#287/#289/#290).
+ * Everything here is Node-specific — `setup-node`, the install, the dependency
+ * cache, the script commands, spelled for pnpm or Bun by the table in
+ * `src/base/package-manager.ts` (#1183). The GitLab template and the release
+ * workflows are still pnpm-only. The shell around it lives in `src/base/ci.ts`
+ * and is shared with Swift/Perl/Python (#287/#289/#290).
  */
 import { pinActions } from '../../base/action-pins.js'
 import {
@@ -15,6 +17,11 @@ import {
 	RELEASE_WORKFLOW_HEADER,
 	renderGitHubWorkflow,
 } from '../../base/ci.js'
+import {
+	type PackageManagerCommands,
+	packageManagerCommands,
+	packageManagerOf,
+} from '../../base/package-manager.js'
 import type { ProjectConfig } from '../../cli/commands/setup.js'
 
 /** CI runs the tests with coverage when Vitest is the test runner. */
@@ -36,10 +43,19 @@ function lintCommand(config: ProjectConfig): string {
 }
 
 /**
- * Checkout → Node → pnpm → restore the cache the `dependencies` job primed.
- * Identical in every downstream job, so it's one const rather than five copies.
+ * Checkout → Node → package manager → restore the cache the `dependencies` job
+ * primed. Identical in every downstream job, so it's written once.
+ *
+ * Bun installs again in each job: its isolated linker (the default in a
+ * workspace) puts a `node_modules` in every package, which the cache of the root
+ * one misses, and `bun run` doesn't install what's missing the way pnpm does.
  */
-const SETUP_STEPS = `      - name: 📦 Checkout repository
+function setupSteps(pm: PackageManagerCommands): string {
+	const install =
+		pm.name === 'bun'
+			? `\n\n      - name: 📦 Install dependencies\n        run: ${pm.frozenInstall}`
+			: ''
+	return `      - name: 📦 Checkout repository
         uses: actions/checkout@v7
 
       - name: 📦 Setup Node.js
@@ -47,23 +63,25 @@ const SETUP_STEPS = `      - name: 📦 Checkout repository
         with:
           node-version-file: .nvmrc
 
-      - name: 📦 Setup pnpm
-        uses: pnpm/action-setup@v6
+      - name: 📦 ${pm.setupStep.name}
+        uses: ${pm.setupStep.uses}
 
       - name: 📦 Restore dependencies cache
         uses: actions/cache@v6
         with:
           path: |
-            ~/.pnpm-store
+            ${pm.cacheDir}
             node_modules
-          key: \${{ needs.dependencies.outputs.cache-key }}`
+          key: \${{ needs.dependencies.outputs.cache-key }}${install}`
+}
 
-/** Primes the pnpm store + node_modules cache every other job restores. */
-const DEPENDENCIES_JOB: CiJob = {
-	id: 'dependencies',
-	extra: `    outputs:
+/** Primes the download cache + node_modules cache every other job restores. */
+function dependenciesJob(pm: PackageManagerCommands) {
+	return {
+		id: 'dependencies',
+		extra: `    outputs:
       cache-key: \${{ steps.cache-key.outputs.key }}`,
-	steps: `      - name: 📦 Checkout repository
+		steps: `      - name: 📦 Checkout repository
         uses: actions/checkout@v7
 
       - name: 📦 Setup Node.js
@@ -71,25 +89,26 @@ const DEPENDENCIES_JOB: CiJob = {
         with:
           node-version-file: .nvmrc
 
-      - name: 📦 Setup pnpm
-        uses: pnpm/action-setup@v6
+      - name: 📦 ${pm.setupStep.name}
+        uses: ${pm.setupStep.uses}
 
       - name: 📦 Generate cache key
         id: cache-key
-        run: echo "key=\${{ runner.os }}-pnpm-\${{ hashFiles('**/pnpm-lock.yaml') }}" >> $GITHUB_OUTPUT
+        run: echo "key=\${{ runner.os }}-${pm.name}-\${{ hashFiles('**/${pm.lockfile}') }}" >> $GITHUB_OUTPUT
 
       - name: 📦 Cache dependencies
         uses: actions/cache@v6
         with:
           path: |
-            ~/.pnpm-store
+            ${pm.cacheDir}
             node_modules
           key: \${{ steps.cache-key.outputs.key }}
           restore-keys: |
-            \${{ runner.os }}-pnpm-
+            \${{ runner.os }}-${pm.name}-
 
       - name: 📦 Install dependencies
-        run: pnpm install --frozen-lockfile`,
+        run: ${pm.frozenInstall}`,
+	} satisfies CiJob
 }
 
 /**
@@ -198,12 +217,13 @@ const COMMITLINT_STEP = `      - name: 🔍 Validate commit messages
  * ponytail: "published source" is `src/` and `packages/<name>/src/`; read
  * package.json `files` if a repo publishes from elsewhere.
  */
-const CHANGESET_JOB_DEF: CiJob = {
-	id: CHANGESET_JOB,
-	if: "github.event_name == 'pull_request' && !startsWith(github.head_ref, 'changeset-release/')",
-	extra: `    permissions:
+function changesetJob(pm: PackageManagerCommands) {
+	return {
+		id: CHANGESET_JOB,
+		if: "github.event_name == 'pull_request' && !startsWith(github.head_ref, 'changeset-release/')",
+		extra: `    permissions:
       contents: read`,
-	steps: `      - name: 📦 Checkout repository
+		steps: `      - name: 📦 Checkout repository
         uses: actions/checkout@v7
         with:
           fetch-depth: 2
@@ -224,8 +244,9 @@ const CHANGESET_JOB_DEF: CiJob = {
             echo "Changeset found"
             exit 0
           fi
-          echo "::error::This PR changes published source but adds no changeset. Run 'pnpm changeset' and commit the file, or 'pnpm changeset --empty' if it releases nothing."
+          echo "::error::This PR changes published source but adds no changeset. Run '${pm.name} changeset' and commit the file, or '${pm.name} changeset --empty' if it releases nothing."
           exit 1`,
+	} satisfies CiJob
 }
 
 /**
@@ -257,9 +278,9 @@ function stepFor(opts: JobOptions, script: string, step: string): string | null 
 }
 
 /** Join the steps that survived gating onto the shared setup preamble. */
-function jobSteps(steps: (string | null)[]): string | null {
+function jobSteps(setup: string, steps: (string | null)[]): string | null {
 	const kept = steps.filter((s): s is string => s !== null)
-	return kept.length > 0 ? [SETUP_STEPS, ...kept].join('\n\n') : null
+	return kept.length > 0 ? [setup, ...kept].join('\n\n') : null
 }
 
 /** Installs the packed tarball somewhere else and runs its bin (#693). */
@@ -284,21 +305,23 @@ export function githubJobs(config: ProjectConfig, opts: JobOptions = {}): CiJob[
 	const hasBuild = buildsSomething(config, opts)
 	const isLibrary = config.projectType === 'library'
 	const hasCoverage = usesCoverage(config)
+	const pm = packageManagerCommands(packageManagerOf(config))
+	const setup = setupSteps(pm)
 
-	const jobs: CiJob[] = [DEPENDENCIES_JOB]
+	const jobs: CiJob[] = [dependenciesJob(pm)]
 
-	const lintSteps = jobSteps([
+	const lintSteps = jobSteps(setup, [
 		stepFor(
 			opts,
 			lintScript(config),
 			`      - name: 🔍 Run linting
-        run: ${lintCommand(config)}`
+        run: ${pm.script(lintScript(config))}`
 		),
 		stepFor(
 			opts,
 			'knip',
 			`      - name: 🧹 Check for unused files, exports, and dependencies
-        run: pnpm knip`
+        run: ${pm.script('knip')}`
 		),
 	])
 	if (lintSteps) {
@@ -309,19 +332,19 @@ export function githubJobs(config: ProjectConfig, opts: JobOptions = {}): CiJob[
 		jobs.push({
 			id: 'commitlint',
 			needs: ['dependencies'],
-			steps: `${SETUP_STEPS}\n\n${COMMITLINT_STEP}`,
+			steps: `${setup}\n\n${COMMITLINT_STEP}`,
 		})
 	}
 
-	if (config.changesets) jobs.push(CHANGESET_JOB_DEF)
+	if (config.changesets) jobs.push(changesetJob(pm))
 
 	if (hasTypeScript) {
-		const steps = jobSteps([
+		const steps = jobSteps(setup, [
 			stepFor(
 				opts,
 				'typecheck',
 				`      - name: 🔍 Type check
-        run: pnpm typecheck`
+        run: ${pm.script('typecheck')}`
 			),
 		])
 		if (steps) jobs.push({ id: 'typecheck', needs: ['dependencies'], steps })
@@ -330,12 +353,12 @@ export function githubJobs(config: ProjectConfig, opts: JobOptions = {}): CiJob[
 	if (hasTests) {
 		// Fall back to `pnpm test` when the repo has no coverage script.
 		const useCoverage = hasCoverage && (!opts.scripts || 'coverage' in opts.scripts)
-		const steps = jobSteps([
+		const steps = jobSteps(setup, [
 			stepFor(
 				opts,
 				useCoverage ? 'coverage' : 'test',
 				`      - name: 🧪 Run tests
-        run: ${useCoverage ? 'pnpm coverage' : 'pnpm test'}`
+        run: ${pm.script(useCoverage ? 'coverage' : 'test')}`
 			),
 		])
 		if (steps) {
@@ -357,10 +380,10 @@ export function githubJobs(config: ProjectConfig, opts: JobOptions = {}): CiJob[
 		// attw and publint validate what's about to be published — libraries only.
 		const attw =
 			isLibrary && (!opts.scripts || 'attw' in opts.scripts)
-				? '\n      - name: 🔍 Validate type resolution (are-the-types-wrong)\n        run: pnpm attw\n'
+				? `\n      - name: 🔍 Validate type resolution (are-the-types-wrong)\n        run: ${pm.script('attw')}\n`
 				: ''
 		const publint = config.publint
-			? '\n      - name: 🔍 Validate package with publint\n        run: pnpm exec publint --strict\n'
+			? `\n      - name: 🔍 Validate package with publint\n        run: ${pm.exec('publint')} --strict\n`
 			: ''
 		// npm's own `bin[…] invalid and removed` warning and a bin pnpm never
 		// links both hide until the tarball is installed somewhere else (#693).
@@ -368,10 +391,10 @@ export function githubJobs(config: ProjectConfig, opts: JobOptions = {}): CiJob[
 		jobs.push({
 			id: 'build',
 			needs: ['dependencies'],
-			steps: `${SETUP_STEPS}
+			steps: `${setup}
 
       - name: 🏗️ Build project
-        run: pnpm build
+        run: ${pm.script('build')}
 ${attw}${publint}${packSmoke}
       - name: 📦 Upload build artifacts
         uses: actions/upload-artifact@v7
@@ -530,9 +553,14 @@ function reusableUses(pin: { sha: string; version: string }): string {
  * concurrency, the skip gate and the final `ci` check stay in the caller, so the
  * required check keeps its name and branch protection needs no edit. Script
  * names reach `run:` through `env:`, never `${{ }}` inside the script.
+ *
+ * pnpm only: this repo commits one `js-ci.yml`, so a Bun repo keeps the inline
+ * pipeline (see {@link renderJsCiWorkflow}).
  */
 export function renderReusableJsCiWorkflow(): string {
-	const setupNode = SETUP_STEPS.replace(
+	const pnpm = packageManagerCommands('pnpm')
+	const dependencies = dependenciesJob(pnpm)
+	const setupNode = setupSteps(pnpm).replace(
 		'node-version-file: .nvmrc',
 		'node-version-file: ${{ inputs.node-version-file }}'
 	)
@@ -617,9 +645,9 @@ permissions:
 jobs:
   dependencies:
     runs-on: ubuntu-latest
-${DEPENDENCIES_JOB.extra}
+${dependencies.extra}
     steps:
-${DEPENDENCIES_JOB.steps.replace('node-version-file: .nvmrc', 'node-version-file: ${{ inputs.node-version-file }}')}
+${dependencies.steps.replace('node-version-file: .nvmrc', 'node-version-file: ${{ inputs.node-version-file }}')}
 
   lint:
     needs: dependencies
@@ -648,7 +676,7 @@ ${setup(`\n\n${COMMITLINT_STEP}`)}
   ${CHANGESET_JOB}:
     if: \${{ inputs.changesets && github.event_name == 'pull_request' && !startsWith(github.head_ref, 'changeset-release/') }}
     runs-on: ubuntu-latest
-${CHANGESET_JOB_DEF.steps.replace(/^/, '    steps:\n')}
+${changesetJob(pnpm).steps.replace(/^/, '    steps:\n')}
 
   docs-check:
     if: \${{ inputs.docs-check && github.event_name == 'pull_request' }}
@@ -767,13 +795,17 @@ export function githubCallerJob(
  * {@link REUSABLE_JS_CI_PIN} is set (or a `pin` is passed), the inline pipeline
  * until then. Everything that renders or audits a JS ci.yml goes through here, so
  * `setup`, `fix github-actions` and `doctor` always compare like with like.
+ * A Bun repo stays inline whatever the pin: the reusable workflow installs with
+ * pnpm (#1183).
  */
 export function renderJsCiWorkflow(
 	config: ProjectConfig,
 	opts: JobOptions = {},
 	pin: { sha: string; version: string } | null = REUSABLE_JS_CI_PIN
 ): string {
-	if (!pin) return renderGitHubWorkflow(githubJobs(config, opts))
+	if (!pin || packageManagerOf(config) === 'bun') {
+		return renderGitHubWorkflow(githubJobs(config, opts))
+	}
 	return renderGitHubWorkflow([githubCallerJob(config, opts, pin)], {
 		lintsTitle: config.commitLint && opts.commitlint !== false,
 	})
