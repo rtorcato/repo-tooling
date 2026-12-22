@@ -372,10 +372,11 @@ function mergeStep(workflow: string): string {
 }
 
 export async function checkDependabot(dir: string): Promise<CheckResult> {
-	// GitHub lists security updates as not supported for bun (#1185).
+	// GitHub lists security updates as not supported for bun (#1185), and its
+	// dependency graph reads no Bun lockfile, so alerts see package.json alone (#1199).
 	const bunNote =
 		(await detectPackageManagerIn(dir)) === 'bun'
-			? ' — Dependabot opens no security-update PRs for bun, only version updates: act on security alerts by hand'
+			? ' — Dependabot opens no security-update PRs for bun, only version updates, and GitHub does not read bun.lock, so alerts miss transitive dependencies: run `bun audit`, and act on alerts by hand'
 			: ''
 	for (const candidate of DEPENDABOT_CONFIG_PATHS) {
 		const candidatePath = path.join(dir, candidate)
