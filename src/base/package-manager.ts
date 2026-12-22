@@ -38,7 +38,7 @@ export interface PackageManagerCommands {
 	 * Bun needs `run` here because `bun test` is its own test runner, not the script.
 	 */
 	script(name: string): string
-	/** Run a binary from node_modules/.bin (`pnpm exec`, `bunx`). */
+	/** Run a binary from node_modules/.bin (`pnpm exec`, `bunx --no-install`). */
 	exec(bin: string): string
 	/** Run `script` in every workspace package whose name matches `pattern`. */
 	filter(pattern: string, script: string): string
@@ -72,7 +72,8 @@ const BUN: PackageManagerCommands = {
 	frozenInstall: 'bun install --frozen-lockfile',
 	run: (script) => `bun run ${script}`,
 	script: (name) => `bun run ${name}`,
-	exec: (bin) => `bunx ${bin}`,
+	// Without --no-install, bunx downloads a package that isn't installed (#1196).
+	exec: (bin) => `bunx --no-install ${bin}`,
 	filter: (pattern, script) => `bun run --filter '${pattern}' ${script}`,
 	addDev: (pkg) => `bun add -d ${pkg}`,
 	lockfile: 'bun.lock',
@@ -94,7 +95,7 @@ export function packageManagerCommands(pm: PackageManager): PackageManagerComman
  * scaffold stays byte-identical (#1181). For Bun:
  *
  * - `pnpm --filter=<pattern> run <script>` becomes `bun run --filter '<pattern>' <script>`
- * - `pnpm exec <bin>` becomes `bunx <bin>`
+ * - `pnpm exec <bin>` becomes `bunx --no-install <bin>`
  * - `pnpm install` becomes `bun install`
  * - `pnpm <script>` becomes `bun run <script>`
  */
@@ -104,7 +105,7 @@ export function forPackageManager(text: string, pm: PackageManager): string {
 		.replace(/pnpm --filter=(\S+) run (\S+)/g, (_m, pattern: string, script: string) =>
 			BUN.filter(pattern, script)
 		)
-		.replace(/pnpm exec /g, 'bunx ')
+		.replace(/pnpm exec /g, BUN.exec(''))
 		.replace(/pnpm install\b/g, 'bun install')
 		.replace(/pnpm (?=[a-z])/g, 'bun run ')
 }

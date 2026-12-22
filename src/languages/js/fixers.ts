@@ -758,6 +758,15 @@ export const FIXERS: Fixer[] = [
 			) {
 				filesWritten.push('package.json')
 			}
+			// `setup-bun` reads the same field, and without it installs whatever
+			// release is current (#1196).
+			if (
+				config.packageManager === 'bun' &&
+				filesWritten.includes(CI_WORKFLOW) &&
+				(await ensurePackageManager(targetDir, undefined, 'bun')) === 'added'
+			) {
+				filesWritten.push('package.json')
+			}
 			if (!filesWritten.includes(CI_WORKFLOW)) {
 				console.error(
 					chalk.yellow(
@@ -1074,14 +1083,19 @@ export const FIXERS: Fixer[] = [
 			const workflow = await generateTypedocWorkflow(targetDir)
 			const pkgPath = path.join(targetDir, 'package.json')
 			const filesWritten = workflow ? ['typedoc.json', workflow] : ['typedoc.json']
+			// A Bun docs.yml runs `setup-bun`, which floats without a pin (#1196).
+			const pinned =
+				workflow && (await detectPackageManager(targetDir, pkg)) === 'bun'
+					? await ensurePackageManager(targetDir, undefined, 'bun')
+					: 'already-set'
 			if (await fs.pathExists(pkgPath)) {
 				const pkgData = (await fs.readJson(pkgPath)) as Record<string, unknown>
 				const scripts = (pkgData.scripts as Record<string, string> | undefined) ?? {}
 				if (!scripts.docs) {
 					pkgData.scripts = { ...scripts, docs: 'typedoc' }
 					await fs.writeJson(pkgPath, pkgData, { spaces: 2 })
-					filesWritten.push('package.json')
 				}
+				if (!scripts.docs || pinned === 'added') filesWritten.push('package.json')
 			}
 			return { filesWritten }
 		},

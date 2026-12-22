@@ -49,7 +49,7 @@ describe('packageManagerCommands', () => {
 		expect(pm.install).toBe('bun install')
 		expect(pm.frozenInstall).toBe('bun install --frozen-lockfile')
 		expect(pm.run('build')).toBe('bun run build')
-		expect(pm.exec('publint --strict')).toBe('bunx publint --strict')
+		expect(pm.exec('publint --strict')).toBe('bunx --no-install publint --strict')
 		expect(pm.filter('*treeshake-check', 'check')).toBe("bun run --filter '*treeshake-check' check")
 		expect(pm.addDev('vitest')).toBe('bun add -d vitest')
 		expect(pm.lockfile).toBe('bun.lock')

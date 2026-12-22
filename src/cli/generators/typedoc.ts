@@ -29,7 +29,11 @@ jobs:
           publish_dir: ./docs
 `
 
-/** {@link DOCS_WORKFLOW} for a Bun repo (#1183). Node stays: typedoc runs on it. */
+/**
+ * {@link DOCS_WORKFLOW} for a Bun repo (#1183). Node stays: typedoc runs on it.
+ * Only Bun's download cache is restored, never `node_modules`: this job can
+ * write to the repo (#1196).
+ */
 const BUN_DOCS_WORKFLOW = DOCS_WORKFLOW.replace(
 	'pnpm/action-setup@v6',
 	'oven-sh/setup-bun@v2'
@@ -40,9 +44,7 @@ const BUN_DOCS_WORKFLOW = DOCS_WORKFLOW.replace(
 `,
 	`      - uses: actions/cache@v6
         with:
-          path: |
-            ~/.bun/install/cache
-            node_modules
+          path: ~/.bun/install/cache
           key: \${{ runner.os }}-bun-\${{ hashFiles('**/bun.lock') }}
           restore-keys: |
             \${{ runner.os }}-bun-

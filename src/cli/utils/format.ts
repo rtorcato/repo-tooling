@@ -11,9 +11,11 @@ function run(cmd: string, args: string[], cwd: string): Promise<number> {
 	})
 }
 
-/** Run a binary from node_modules/.bin: `pnpm exec <bin>`, or `bunx <bin>` under Bun (#1181). */
+/** Run a binary from node_modules/.bin: `pnpm exec <bin>`, or `bunx --no-install <bin>` under Bun. */
 function runBin(pm: PackageManager, bin: string, args: string[], cwd: string): Promise<number> {
-	return pm === 'bun' ? run('bunx', [bin, ...args], cwd) : run('pnpm', ['exec', bin, ...args], cwd)
+	return pm === 'bun'
+		? run('bunx', ['--no-install', bin, ...args], cwd)
+		: run('pnpm', ['exec', bin, ...args], cwd)
 }
 
 /**

@@ -62,14 +62,25 @@ describe('Bun CI templates (#1183)', () => {
 		await generateTypedocWorkflow(dir)
 		const docs = await read(dir, '.github/workflows/docs.yml')
 		expect(docs).not.toContain('pnpm')
+		// The job can write to the repo, so it restores no installed packages (#1196).
+		expect(docs).not.toContain('node_modules')
 		expect(docs).toMatchSnapshot()
 	})
 
-	it('fix github-actions writes it, leaves no pnpm pin, and doctor then agrees', async () => {
+	it('fix typedoc pins Bun, so setup-bun does not float', async () => {
+		const dir = await bunRepo()
+		await fixCommand('typedoc', { directory: dir, yes: true, json: true })
+		const pkg = await fs.readJson(join(dir, 'package.json'))
+		expect(pkg.packageManager).toMatch(/^bun@\d+\.\d+\.\d+$/)
+	})
+
+	it('fix github-actions writes it, pins Bun, and doctor then agrees', async () => {
 		const dir = await bunRepo()
 		await fixCommand('github-actions', { directory: dir, yes: true, json: true })
 		expect(await read(dir, '.github/workflows/ci.yml')).toContain('oven-sh/setup-bun@')
-		expect((await fs.readJson(join(dir, 'package.json'))).packageManager).toBeUndefined()
+		// Without a pin setup-bun installs whatever release is current (#1196).
+		const pkg = await fs.readJson(join(dir, 'package.json'))
+		expect(pkg.packageManager).toMatch(/^bun@\d+\.\d+\.\d+$/)
 		const results = await runDoctor(dir, { offline: true })
 		expect(results.find((r) => r.check === 'GitHub Actions')?.status).toBe('ok')
 	})
