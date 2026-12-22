@@ -49,6 +49,18 @@ describe('generatePackageJson', () => {
 		expect((await fs.readJson(join(dir, 'package.json'))).private).toBe(expected)
 	})
 
+	// #1198: reset.d.ts imports ts-reset, so knip fails when it isn't listed.
+	it.each([
+		[{}, '^0.6.0'],
+		[{ vitePlus: true }, '^0.6.0'],
+		[{ typescript: { enabled: false, config: 'base' as const } }, undefined],
+	] as const)('scaffolds ts-reset for %o: %s', async (overrides, expected) => {
+		const dir = newTmpDir()
+		await generatePackageJson(baseConfig(overrides), dir)
+		const pkg = await fs.readJson(join(dir, 'package.json'))
+		expect(pkg.devDependencies['@total-typescript/ts-reset']).toBe(expected)
+	})
+
 	// #952: the release workflow runs `pnpm changeset version`, which needs the CLI.
 	it.each([
 		[{ changesets: true }, '^3.0.3'],
