@@ -18,8 +18,8 @@ export function isPackageManager(value: unknown): value is PackageManager {
 
 /**
  * The commands a generator writes, per package manager, so none of them has to
- * hardcode `pnpm …` (#1180). Nothing reads the `bun` column yet: the later steps
- * of the Bun plan wire the generators to it. The `pnpm` column spells the strings
+ * hardcode `pnpm …` (#1180). The later steps of the Bun plan wire the generators
+ * to the `bun` column one at a time. The `pnpm` column spells the strings
  * the generators emit today, so moving a generator onto the table leaves its
  * output byte-identical.
  */
@@ -77,7 +77,7 @@ const BUN: PackageManagerCommands = {
 	addDev: (pkg) => `bun add -d ${pkg}`,
 	lockfile: 'bun.lock',
 	cacheDir: '~/.bun/install/cache',
-	// Pinned in action-pins.ts; no generator emits it until the Bun CI templates (step 4 of #1179).
+	// Pinned in action-pins.ts.
 	setupStep: { name: 'Setup Bun', uses: 'oven-sh/setup-bun@v2' },
 }
 

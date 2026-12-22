@@ -1,5 +1,6 @@
 import path from 'node:path'
 import { pinActions } from '../../base/action-pins.js'
+import { detectPackageManagerIn } from '../../base/package-manager.js'
 import fs from '../../base/safe-fs.js'
 
 type Pkg = Record<string, unknown> | null
@@ -28,6 +29,28 @@ jobs:
           publish_dir: ./docs
 `
 
+/** {@link DOCS_WORKFLOW} for a Bun repo (#1183). Node stays: typedoc runs on it. */
+const BUN_DOCS_WORKFLOW = DOCS_WORKFLOW.replace(
+	'pnpm/action-setup@v6',
+	'oven-sh/setup-bun@v2'
+).replace(
+	`          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm docs
+`,
+	`      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.bun/install/cache
+            node_modules
+          key: \${{ runner.os }}-bun-\${{ hashFiles('**/bun.lock') }}
+          restore-keys: |
+            \${{ runner.os }}-bun-
+      - run: bun install --frozen-lockfile
+      - run: bun run docs
+`
+)
+
 export async function generateTypedocConfig(pkg: Pkg, targetDir: string) {
 	const name = (pkg?.name as string | undefined) ?? 'My Library'
 	const config = {
@@ -43,6 +66,7 @@ export async function generateTypedocWorkflow(targetDir: string): Promise<string
 	const rel = '.github/workflows/docs.yml'
 	const workflowPath = path.join(targetDir, rel)
 	if (await fs.pathExists(workflowPath)) return null
-	await fs.outputFile(workflowPath, pinActions(DOCS_WORKFLOW))
+	const bun = (await detectPackageManagerIn(targetDir)) === 'bun'
+	await fs.outputFile(workflowPath, pinActions(bun ? BUN_DOCS_WORKFLOW : DOCS_WORKFLOW))
 	return rel
 }

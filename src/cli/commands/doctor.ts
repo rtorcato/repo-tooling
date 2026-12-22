@@ -9,7 +9,7 @@ import {
 	renderReleaseWorkflow,
 	scriptsOf,
 } from '../../languages/js/ci.js'
-import { inferReleaseConfig, staleRecordFields } from '../../languages/js/fixers.js'
+import { inferCiConfig, inferReleaseConfig, staleRecordFields } from '../../languages/js/fixers.js'
 import {
 	checkNpmTrustedPublishers,
 	checkPublishJob,
@@ -843,7 +843,7 @@ async function runChecks(
 			},
 			// Same `scripts` gating the fixer applies, or the workflow doctor
 			// compares against would reference steps the fixer never writes (#364).
-			presetWorkflow: renderJsCiWorkflow(inferReleaseConfig(pkg, targetDir), {
+			presetWorkflow: renderJsCiWorkflow(await inferCiConfig(pkg, targetDir), {
 				scripts: scriptsOf(pkg),
 				bin: hasBin(pkg),
 				commitlint: hasCommitlint(pkg),
