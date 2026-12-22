@@ -1,6 +1,7 @@
 import nodeFs from 'node:fs/promises'
 import path from 'node:path'
 import { pinActions } from '../../base/action-pins.js'
+import { detectPackageManagerIn, type PackageManager } from '../../base/package-manager.js'
 import fs from '../../base/safe-fs.js'
 import { renderCodeQLWorkflow } from '../../base/ci.js'
 import { readPyproject } from '../../languages/python/ci.js'
@@ -73,6 +74,13 @@ function manifestBlock(ecosystem: string, primary: boolean): string {
 	// gomod has no versioning strategies: Go's minimum version selection always
 	// raises the go.mod requirement, which is what `increase` asks for elsewhere.
 	const versioning = ecosystem === 'gomod' ? '' : '\n    versioning-strategy: increase'
+	const cooldownWhy =
+		ecosystem === 'bun'
+			? `    # Let brand-new releases settle before opening a PR, in line with the
+    # minimumReleaseAge in bunfig.toml.`
+			: `    # Let brand-new releases settle before opening a PR — keeps grouped bumps
+    # from tripping pnpm's minimumReleaseAge supply-chain check (a same-day
+    # release fails the frozen-lockfile install in CI).`
 	// The toolchain pinned in rust-toolchain.toml has its own ecosystem (#1095).
 	// Only for a repo audited as Rust: a JS app may have no toolchain file to read.
 	const toolchain =
@@ -92,9 +100,7 @@ function manifestBlock(ecosystem: string, primary: boolean): string {
       interval: monthly
       time: "06:00"
       timezone: Etc/UTC
-    # Let brand-new releases settle before opening a PR — keeps grouped bumps
-    # from tripping pnpm's minimumReleaseAge supply-chain check (a same-day
-    # release fails the frozen-lockfile install in CI).
+${cooldownWhy}
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5${versioning}
@@ -163,9 +169,14 @@ const BACKEND_MANIFESTS = [
 	['cargo', 'Cargo.toml'],
 ] as const
 
+/** A Bun repo's `package.json` is Dependabot's `bun` ecosystem, which updates `bun.lock` (#1185). */
+async function jsEcosystem(dir: string): Promise<'npm' | 'bun'> {
+	return (await detectPackageManagerIn(dir)) === 'bun' ? 'bun' : 'npm'
+}
+
 /** The ecosystems of the other manifests beside `ecosystem`'s, for a JS + Go or Rust root. */
 export async function besideManifests(dir: string, ecosystem: string | null): Promise<string[]> {
-	if (ecosystem === 'npm') {
+	if (ecosystem === 'npm' || ecosystem === 'bun') {
 		const found: string[] = []
 		for (const [name, file] of BACKEND_MANIFESTS) {
 			if (await fs.pathExists(path.join(dir, file))) found.push(name)
@@ -175,7 +186,9 @@ export async function besideManifests(dir: string, ecosystem: string | null): Pr
 	if (ecosystem !== 'gomod' && ecosystem !== 'cargo') return []
 	// A `package.json` with only scripts has nothing to update.
 	const pkg = await fs.readJson(path.join(dir, 'package.json')).catch(() => null)
-	return Object.keys({ ...pkg?.dependencies, ...pkg?.devDependencies }).length > 0 ? ['npm'] : []
+	return Object.keys({ ...pkg?.dependencies, ...pkg?.devDependencies }).length > 0
+		? [await jsEcosystem(dir)]
+		: []
 }
 
 /**
@@ -279,6 +292,7 @@ export async function dependabotEcosystemFor(dir: string): Promise<string | null
 	// A uv-managed repo is updated by Dependabot's `uv` ecosystem, which also
 	// bumps uv.lock; `pip` can't see it (#1089).
 	if (language === 'python' && (await readPyproject(dir)).uv) return 'uv'
+	if (language === 'js') return jsEcosystem(dir)
 	return LANGUAGES[language].dependabotEcosystem
 }
 
@@ -307,8 +321,14 @@ export function dependabotConfigDeltas(
 				: ['production-minor', 'dev-minor', 'major-updates']
 						.filter((group) => !new RegExp(`^\\s*${group}:`, 'm').test(content))
 						.map((group) => `missing \`${group}\` group`)
-	// Rust (#1095): the crates, the pinned toolchain and the actions.
-	const required = ecosystem === 'cargo' ? ['cargo', 'rust-toolchain', 'github-actions'] : []
+	// Rust (#1095): the crates, the pinned toolchain and the actions. Bun (#1185):
+	// an `npm` block can't update `bun.lock`.
+	const required =
+		ecosystem === 'cargo'
+			? ['cargo', 'rust-toolchain', 'github-actions']
+			: ecosystem === 'bun'
+				? ['bun']
+				: []
 	for (const name of required) {
 		if (!hasEcosystem(content, name)) deltas.push(`missing \`${name}\` ecosystem`)
 	}
@@ -319,6 +339,7 @@ export function dependabotConfigDeltas(
 		['uv', containers.uv],
 		['pip', containers.pip],
 		['npm', containers.manifests.filter((name) => name === 'npm')],
+		['bun', containers.manifests.filter((name) => name === 'bun')],
 		['gomod', containers.manifests.filter((name) => name === 'gomod')],
 		// A repo audited as Rust already requires `cargo` above.
 		['cargo', containers.manifests.filter((name) => name === 'cargo')],
@@ -682,6 +703,7 @@ export async function generateDependabotConfig(
 
 export async function generateRenovateConfig(targetDir: string) {
 	const filepath = path.join(targetDir, 'renovate.json')
+	const bun = (await jsEcosystem(targetDir)) === 'bun'
 
 	const content = `${JSON.stringify(
 		{
@@ -697,7 +719,7 @@ export async function generateRenovateConfig(targetDir: string) {
 					commitMessagePrefix: 'chore(ci):',
 				},
 				{
-					matchManagers: ['npm'],
+					matchManagers: bun ? ['npm', 'bun'] : ['npm'],
 					commitMessagePrefix: 'chore(deps):',
 				},
 			],
@@ -728,7 +750,7 @@ export async function generateCodeQLWorkflow(
 	return ['.github/workflows/codeql.yml']
 }
 
-export async function generateSecurityConfigs(targetDir: string) {
-	await generateDependabotConfig(targetDir)
+export async function generateSecurityConfigs(targetDir: string, pm: PackageManager = 'pnpm') {
+	await generateDependabotConfig(targetDir, pm === 'bun' ? 'bun' : 'npm')
 	await generateCodeQLWorkflow(targetDir)
 }

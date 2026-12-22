@@ -114,7 +114,7 @@ export async function generateConfigs(
 
 	// Generate security automation (Dependabot + CodeQL)
 	if (config.securityAutomation) {
-		await generateSecurityConfigs(targetDir)
+		await generateSecurityConfigs(targetDir, pm)
 	}
 
 	// Generate build configurations

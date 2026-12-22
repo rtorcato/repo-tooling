@@ -14,6 +14,7 @@ import { behindShaPins, dependabotAutomergeWorkflowFor } from '../cli/generators
 import type { McpRecommendation } from '../cli/utils/lockfile.js'
 import { CHANGESET_JOB, CI_GATE_JOB, hasDenyListGate } from './ci.js'
 import { findCodeQLWorkflow, missingCodeQLLanguages } from './codeql.js'
+import { detectPackageManagerIn } from './package-manager.js'
 import {
 	isTwoJobChangesetsRelease,
 	migrateReleaseJob,
@@ -371,6 +372,11 @@ function mergeStep(workflow: string): string {
 }
 
 export async function checkDependabot(dir: string): Promise<CheckResult> {
+	// GitHub lists security updates as not supported for bun (#1185).
+	const bunNote =
+		(await detectPackageManagerIn(dir)) === 'bun'
+			? ' — Dependabot opens no security-update PRs for bun, only version updates: act on security alerts by hand'
+			: ''
 	for (const candidate of DEPENDABOT_CONFIG_PATHS) {
 		const candidatePath = path.join(dir, candidate)
 		if (await fs.pathExists(candidatePath)) {
@@ -448,7 +454,7 @@ export async function checkDependabot(dir: string): Promise<CheckResult> {
 				return {
 					check: 'Dependabot',
 					status: 'drift',
-					detail: `${candidate} drifts from canonical (${deltas.join('; ')})${ignoreNote}`,
+					detail: `${candidate} drifts from canonical (${deltas.join('; ')})${ignoreNote}${bunNote}`,
 					hint:
 						ignored.length > 0
 							? 'Run `npx @rtorcato/repo-tooling fix dependabot --diff` — it will refuse until the `ignore:` block is dealt with by hand'
@@ -460,7 +466,7 @@ export async function checkDependabot(dir: string): Promise<CheckResult> {
 			return {
 				check: 'Dependabot',
 				status: 'ok',
-				detail: `${candidate} + auto-merge workflow${ignoreNote}`,
+				detail: `${candidate} + auto-merge workflow${ignoreNote}${bunNote}`,
 			}
 		}
 	}
@@ -483,7 +489,7 @@ export async function checkDependabot(dir: string): Promise<CheckResult> {
 	return {
 		check: 'Dependabot',
 		status: 'optional-missing',
-		detail: 'no Dependabot or Renovate config',
+		detail: `no Dependabot or Renovate config${bunNote}`,
 		hint: 'Run `npx @rtorcato/repo-tooling fix dependabot` (or `fix renovate`) to scaffold weekly dep updates',
 	}
 }

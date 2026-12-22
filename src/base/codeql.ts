@@ -5,6 +5,7 @@ import { besideManifests, dependabotEcosystemFor } from '../cli/generators/secur
 /** CodeQL language for each Dependabot ecosystem that can sit beside the repo's own. */
 const ECOSYSTEM_CODEQL: Record<string, string> = {
 	npm: 'javascript-typescript',
+	bun: 'javascript-typescript',
 	gomod: 'go',
 	cargo: 'rust',
 }
