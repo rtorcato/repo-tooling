@@ -94,7 +94,7 @@ function dependenciesJob(pm: PackageManagerCommands) {
 
       - name: 📦 Generate cache key
         id: cache-key
-        run: echo "key=\${{ runner.os }}-${pm.name}-\${{ hashFiles('**/${pm.lockfile}') }}" >> $GITHUB_OUTPUT
+        run: echo "key=\${{ runner.os }}-${pm.name}-\${{ hashFiles(${pm.lockfileHash}) }}" >> $GITHUB_OUTPUT
 
       - name: 📦 Cache dependencies
         uses: actions/cache@v6
