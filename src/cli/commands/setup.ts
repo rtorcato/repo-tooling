@@ -1052,8 +1052,8 @@ async function showNextSteps(config: ProjectConfig, targetDir: string) {
 	}
 
 	const pm = packageManagerCommands(packageManagerOf(config))
-	// `pnpm biome check .` and `bunx biome check .`: a binary, not a package.json script.
-	const bin = (cmd: string) => (pm.name === 'bun' ? `bunx ${cmd}` : `pnpm ${cmd}`)
+	// `pnpm biome check .` and `bunx --no-install biome check .`: a binary, not a package.json script.
+	const bin = (cmd: string) => (pm.name === 'bun' ? pm.exec(cmd) : `pnpm ${cmd}`)
 	// Every step in the else-branch names a pnpm script. Swift's equivalents are
 	// SwiftPM and SwiftLint commands — and neither tool ships with the scaffold,
 	// so the last line is how to get them.

@@ -44,6 +44,6 @@ describe('formatGeneratedFiles', () => {
 	it('formats through bunx for a bun config', async () => {
 		const config = { ...buildPresetConfig('library', 'demo'), packageManager: 'bun' as const }
 		await formatGeneratedFiles(config, '/tmp/x')
-		expect(calls()).toEqual(['bunx biome check --write .'])
+		expect(calls()).toEqual(['bunx --no-install biome check --write .'])
 	})
 })

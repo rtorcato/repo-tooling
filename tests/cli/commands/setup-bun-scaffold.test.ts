@@ -102,7 +102,7 @@ describe('setup --package-manager bun --preset library', () => {
 		const dir = await scaffold('library')
 		const pkg = await fs.readJson(join(dir, 'package.json'))
 		expect(pkg.scripts.verify).toContain('bun run typecheck')
-		expect(pkg.scripts.verify).toContain('bunx vitest run')
+		expect(pkg.scripts.verify).toContain('bunx --no-install vitest run')
 		expect(pkg.scripts.verify).not.toMatch(/\bpnpm\b/)
 		expect(await fs.readFile(join(dir, '.husky', 'pre-push'), 'utf-8')).toContain('bun run verify')
 	})
@@ -234,7 +234,7 @@ describe('workspaces for bun', () => {
 })
 
 describe('the verify script', () => {
-	it('is the same text for pnpm as before and uses bun run / bunx for bun', () => {
+	it('is the same text for pnpm as before and uses bun run / bunx --no-install for bun', () => {
 		const config = buildPresetConfig('library', 'demo')
 		const pnpm = composeVerifyScript(config, { includeTreeshake: true })
 		expect(pnpm).toBe(
@@ -245,7 +245,7 @@ describe('the verify script', () => {
 			{ includeTreeshake: true }
 		)
 		expect(bun).toBe(
-			'bun run typecheck && bun run check && bunx vitest run && bun run treeshake && bun run build && bun run publint && bun run attw'
+			'bun run typecheck && bun run check && bunx --no-install vitest run && bun run treeshake && bun run build && bun run publint && bun run attw'
 		)
 	})
 
@@ -258,7 +258,7 @@ describe('the verify script', () => {
 			'pnpm typecheck && pnpm check && pnpm exec vitest run && pnpm build && pnpm publint'
 		)
 		expect(composeVerifyScriptFromPkg(pkg, { packageManager: 'bun' })).toBe(
-			'bun run typecheck && bun run check && bunx vitest run && bun run build && bun run publint'
+			'bun run typecheck && bun run check && bunx --no-install vitest run && bun run build && bun run publint'
 		)
 	})
 })
@@ -276,7 +276,7 @@ describe('forPackageManager', () => {
 				'bun'
 			)
 		).toBe(
-			"bun install\nbunx biome check .\nbun run --filter '*treeshake-check' check\nbun run test:e2e"
+			"bun install\nbunx --no-install biome check .\nbun run --filter '*treeshake-check' check\nbun run test:e2e"
 		)
 	})
 })
