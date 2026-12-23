@@ -12,7 +12,11 @@ Pick one — Changesets or semantic-release — per repo. The `doctor` check fla
 npx @rtorcato/repo-tooling copy changesets
 ```
 
-This scaffolds `.changeset/config.json` from this preset. After that:
+This scaffolds `.changeset/config.json` from this preset.
+
+The preset sets `"format": false`. Without it, `@changesets/cli` 3.1 or later runs your formatter on `CHANGELOG.md` during `changeset version`; Biome exits 1 there and the Version Packages PR never opens. If your `.changeset/config.json` came from an earlier release of this package, add that line yourself.
+
+After that:
 
 ```bash
 pnpm changeset           # interactive — author a changeset for the current change

@@ -25,6 +25,8 @@ export const VERSIONING_CONFIG = {
 	$schema: 'https://unpkg.com/@changesets/config@3.0.5/schema.json',
 	changelog: '@changesets/cli/changelog',
 	commit: false,
+	// Else `changeset version` runs the repo's formatter on CHANGELOG.md, and Biome exits 1 (#1207).
+	format: false,
 	fixed: [],
 	linked: [],
 	access: 'restricted',
