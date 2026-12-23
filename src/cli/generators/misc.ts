@@ -465,7 +465,8 @@ async function buildKnipConfig(targetDir: string, pm: PackageManager | null) {
 		)
 		if (globs.length > 0) {
 			const workspaces: Record<string, unknown> = { '.': { entry, project } }
-			for (const glob of globs) workspaces[glob] = {}
+			// `.` is the root entry above, listed for Changesets.
+			for (const glob of globs) if (glob !== '.') workspaces[glob] = {}
 			return { $schema, workspaces }
 		}
 	}

@@ -18,6 +18,7 @@ import { WORKSPACE_FILE } from '../../cli/generators/pnpm-workspace.js'
 import { copyPreset } from '../../cli/utils/copy-preset.js'
 import { buildPresetConfig } from '../../cli/commands/setup-presets.js'
 import { CHANGESETS_CLI_RANGE, RELEASE_TOOL_CHECK } from './checks.js'
+import { packageManagerPinVersion } from '../../cli/generators/misc.js'
 import { NPM_NAME, type NpmExec, realNpmExec } from './npm-trust.js'
 import { renderReleaseWorkflow, scriptsOf } from './ci.js'
 
@@ -86,6 +87,15 @@ function listRootPackage(yaml: string): string {
 	return lines.join('\n')
 }
 
+/** `listRootPackage` for package.json `workspaces`, in the array or `{ packages }` form. */
+function listBunRootPackage(field: unknown): unknown {
+	if (Array.isArray(field)) return field.includes('.') ? field : ['.', ...field]
+	const packages = (field as { packages?: unknown }).packages
+	return Array.isArray(packages)
+		? { ...(field as object), packages: listBunRootPackage(packages) }
+		: field
+}
+
 export async function migrateToChangesets(
 	targetDir: string,
 	pkg: Record<string, unknown> | null,
@@ -110,6 +120,8 @@ export async function migrateToChangesets(
 		console.error(chalk.gray('   skipping — not on semantic-release'))
 		return []
 	}
+
+	const bun = (await detectPackageManagerIn(targetDir)) === 'bun'
 
 	// Network first, so a failure leaves the repo untouched.
 	const version = await publishedVersion(pkg.name, npm)
@@ -149,6 +161,10 @@ export async function migrateToChangesets(
 		'@changesets/cli': CHANGESETS_CLI_RANGE,
 	}
 	if (version) next.version = version
+	// Bun's workspaces live in package.json: the root has to be listed there too.
+	if (bun && next.workspaces) next.workspaces = listBunRootPackage(next.workspaces)
+	// `setup-bun` reads the pin, and without it installs whatever release is current.
+	if (bun) next.packageManager ||= `bun@${packageManagerPinVersion('bun')}`
 	// Keep the file's own indent (tabs included) so the diff stays small.
 	const indent = /^([ \t]+)"/m.exec(await fs.readFile(pkgPath, 'utf-8'))?.[1] ?? 2
 	await fs.writeJson(pkgPath, next, { spaces: indent })
@@ -175,7 +191,12 @@ export async function migrateToChangesets(
 		: null
 	const environment = releaseEnvironmentOf(existing)
 	const release = renderReleaseWorkflow(
-		{ ...buildPresetConfig('library', pkg.name), changesets: true, semanticRelease: false },
+		{
+			...buildPresetConfig('library', pkg.name),
+			changesets: true,
+			semanticRelease: false,
+			...(bun ? { packageManager: 'bun' as const } : {}),
+		},
 		{ scripts: scriptsOf(pkg), releaseEnvironment: environment }
 	)
 	if (release) {
@@ -185,7 +206,7 @@ export async function migrateToChangesets(
 
 	console.error(
 		chalk.yellow(
-			`   ${RELEASE_WORKFLOW} was regenerated from the Changesets template — re-add any custom steps; run \`${(await detectPackageManagerIn(targetDir)) === 'bun' ? 'bun install' : 'pnpm install'}\` to refresh the lockfile${version ? '' : ` (${pkg.name} is not on npm yet, so its version was left as is)`}`
+			`   ${RELEASE_WORKFLOW} was regenerated from the Changesets template — re-add any custom steps; run \`${bun ? 'bun install' : 'pnpm install'}\` to refresh the lockfile${version ? '' : ` (${pkg.name} is not on npm yet, so its version was left as is)`}`
 		)
 	)
 	if (!environment) {
