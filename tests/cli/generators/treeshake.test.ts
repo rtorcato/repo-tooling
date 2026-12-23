@@ -5,6 +5,7 @@ import {
 	generateTreeshakeCheck,
 	inferSubpathsFromExports,
 } from '../../../src/cli/generators/treeshake.js'
+import { parseWorkspacePackages } from '../../../src/cli/generators/misc.js'
 import { useTmpDir } from '../../helpers/tmp-dir.js'
 
 const newTmpDir = useTmpDir()
@@ -58,7 +59,7 @@ describe('generateTreeshakeCheck', () => {
 		expect(await fs.pathExists(join(dir, 'apps', 'treeshake-check', 'src', 'entry.ts'))).toBe(true)
 	})
 
-	it('writes a pnpm-workspace.yaml globbing apps/* so workspace:* resolves', async () => {
+	it('writes a pnpm-workspace.yaml listing the root and apps/*', async () => {
 		const dir = newTmpDir()
 		await generateTreeshakeCheck(dir, {
 			workspaceName: '@my-org/my-lib',
@@ -66,7 +67,7 @@ describe('generateTreeshakeCheck', () => {
 			forbiddenSubpaths: [],
 		})
 		const ws = await fs.readFile(join(dir, 'pnpm-workspace.yaml'), 'utf-8')
-		expect(ws).toContain("- 'apps/*'")
+		expect(parseWorkspacePackages(ws)).toEqual(['.', 'apps/*'])
 		// Build approvals use the allowBuilds map (pnpm 11 ignores the older
 		// onlyBuiltDependencies list → ERR_PNPM_IGNORED_BUILDS).
 		expect(ws).toContain('allowBuilds')
@@ -76,17 +77,77 @@ describe('generateTreeshakeCheck', () => {
 		expect(ws).toContain('core-js: false')
 	})
 
-	it('does not clobber an existing pnpm-workspace.yaml', async () => {
-		const dir = newTmpDir()
-		await fs.writeFile(join(dir, 'pnpm-workspace.yaml'), "packages:\n  - 'packages/*'\n")
-		const written = await generateTreeshakeCheck(dir, {
+	const generate = (dir: string, packageManager?: 'bun') =>
+		generateTreeshakeCheck(dir, {
 			workspaceName: '@my-org/my-lib',
 			allowedSubpath: 'clipboard',
 			forbiddenSubpaths: [],
+			packageManager,
 		})
-		expect(written).not.toContain('pnpm-workspace.yaml')
+
+	it.each([
+		['indented', "# mine\npackages:\n  # libs\n  - 'packages/*'\n", ['.', 'apps/*', 'packages/*']],
+		['flush-left', 'packages:\n- packages/*\n', ['.', 'apps/*', 'packages/*']],
+		['settings-only', 'verifyDepsBeforeRun: false\n', ['.', 'apps/*']],
+		['apps/* without the root', "packages:\n  - 'apps/*'\n", ['.', 'apps/*']],
+	])('merges into an existing pnpm-workspace.yaml (%s)', async (_, before, members) => {
+		const dir = newTmpDir()
+		const file = join(dir, 'pnpm-workspace.yaml')
+		await fs.writeFile(file, before)
+
+		expect(await generate(dir)).toContain('pnpm-workspace.yaml')
+		const ws = await fs.readFile(file, 'utf-8')
+		expect(parseWorkspacePackages(ws)).toEqual(members)
+		expect(ws).toMatch(/^allowBuilds:\n {2}esbuild: true$/m)
+		for (const line of before.split('\n')) expect(ws).toContain(line)
+		// One indent per list, or the YAML is invalid.
+		const list = /^packages:\n((?:[ \t]*-.*\n)+)/m.exec(ws)?.[1] ?? ''
+		expect(new Set(list.match(/^[ \t]*(?=-)/gm)).size).toBe(1)
+
+		expect(await generate(dir)).not.toContain('pnpm-workspace.yaml')
+		expect(await fs.readFile(file, 'utf-8')).toBe(ws)
+	})
+
+	it('keeps a hand-made esbuild build decision', async () => {
+		const dir = newTmpDir()
+		await fs.writeFile(join(dir, 'pnpm-workspace.yaml'), 'allowBuilds:\n  esbuild: false\n')
+		await generate(dir)
 		const ws = await fs.readFile(join(dir, 'pnpm-workspace.yaml'), 'utf-8')
-		expect(ws).toContain("- 'packages/*'")
+		expect(ws).toContain('esbuild: false')
+		expect(ws).not.toContain('esbuild: true')
+	})
+
+	it('leaves an inline packages list alone', async () => {
+		const dir = newTmpDir()
+		const before = "packages: ['packages/*']\n"
+		await fs.writeFile(join(dir, 'pnpm-workspace.yaml'), before)
+		expect(await generate(dir)).not.toContain('pnpm-workspace.yaml')
+		expect(await fs.readFile(join(dir, 'pnpm-workspace.yaml'), 'utf-8')).toBe(before)
+	})
+
+	it.each([
+		['none', undefined, ['.', 'apps/*']],
+		['an array', ['packages/*'], ['.', 'packages/*', 'apps/*']],
+		['apps/* without the root', ['apps/*'], ['.', 'apps/*']],
+		[
+			'the packages form',
+			{ packages: ['packages/*'] },
+			{ packages: ['.', 'packages/*', 'apps/*'] },
+		],
+		['a catalog only', { catalog: {} }, { catalog: {}, packages: ['.', 'apps/*'] }],
+	])('lists the root and apps/* in Bun workspaces (%s)', async (_, before, after) => {
+		const dir = newTmpDir()
+		await fs.writeFile(
+			join(dir, 'package.json'),
+			JSON.stringify({ name: '@my-org/my-lib', workspaces: before }, null, '\t')
+		)
+
+		expect(await generate(dir, 'bun')).toContain('package.json')
+		const source = await fs.readFile(join(dir, 'package.json'), 'utf-8')
+		expect(JSON.parse(source).workspaces).toEqual(after)
+		expect(source).toContain('\n\t"name"')
+		expect(await fs.pathExists(join(dir, 'pnpm-workspace.yaml'))).toBe(false)
+		expect(await generate(dir, 'bun')).not.toContain('package.json')
 	})
 
 	it('bakes the workspace name + allowed subpath into entry.ts', async () => {

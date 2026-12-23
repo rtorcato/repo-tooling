@@ -176,6 +176,17 @@ describe('installClaudeSettings', () => {
 		})
 	})
 
+	it('records the root node_modules once when the workspace lists `.`', async () => {
+		const dir = newTmpDir()
+		await fs.writeJson(join(dir, 'package.json'), { name: 'demo' })
+		await fs.writeFile(join(dir, 'pnpm-workspace.yaml'), "packages:\n  - '.'\n  - 'apps/*'\n")
+		await fs.ensureDir(join(dir, 'node_modules'))
+		await installClaudeSettings(dir)
+		expect(await fs.readJson(settingsPath(dir))).toEqual({
+			worktree: { symlinkDirectories: ['node_modules'] },
+		})
+	})
+
 	it('derives them from package.json workspaces too, without duplicating', async () => {
 		const dir = newTmpDir()
 		await fs.writeJson(join(dir, 'package.json'), { name: 'demo', workspaces: ['packages/*'] })

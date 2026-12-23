@@ -229,6 +229,16 @@ describe('ensureEnginesNode', () => {
 })
 
 describe('generateKnipConfig', () => {
+	it('keeps the root entry when the workspace lists `.`', async () => {
+		const dir = newTmpDir()
+		await fs.writeJson(join(dir, 'package.json'), { name: 'demo' })
+		await fs.writeFile(join(dir, 'pnpm-workspace.yaml'), "packages:\n  - '.'\n  - 'apps/*'\n")
+		await generateKnipConfig(dir)
+		const knip = await fs.readJson(join(dir, 'knip.json'))
+		expect(knip.workspaces['.'].entry).toEqual(['src/index.{ts,tsx}'])
+		expect(knip.workspaces['apps/*']).toEqual({})
+	})
+
 	it('writes a narrow src/index entry when no package.json exists', async () => {
 		const dir = newTmpDir()
 		await generateKnipConfig(dir)

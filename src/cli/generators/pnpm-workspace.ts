@@ -217,16 +217,20 @@ export function upsertPnpmSettings(
 	needsEsbuild: boolean,
 	glob: string | null
 ): string {
-	let next = yaml
-	for (const setting of settingsFor(glob, yaml, needsEsbuild)) {
-		if (setting.satisfied(next)) continue
-		if (setting.item && section(next, setting.key)) {
-			next = insertUnder(next, setting.key, setting.item)
-		} else {
-			next = `${next.replace(/\n*$/, '\n')}\n${setting.block}`
-		}
-	}
-	return next
+	return settingsFor(glob, yaml, needsEsbuild).reduce(mergeSetting, yaml)
+}
+
+function mergeSetting(yaml: string, setting: Setting): string {
+	if (setting.satisfied(yaml)) return yaml
+	if (setting.item && section(yaml, setting.key))
+		return insertUnder(yaml, setting.key, setting.item)
+	return `${yaml.replace(/\n*$/, '\n')}\n${setting.block}`
+}
+
+/** Just the esbuild build approval, for a fixer that adds esbuild and owns no other setting. */
+export function approveEsbuild(yaml: string): string {
+	const setting = allowBuildsSetting(yaml, true)
+	return setting ? mergeSetting(yaml, setting) : yaml
 }
 
 /**
