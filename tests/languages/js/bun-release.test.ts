@@ -31,6 +31,27 @@ const commands = (yml: string) =>
 		.filter((l) => !l.trim().startsWith('#'))
 		.join('\n')
 
+/** Each `setup-bun` step's text, up to the blank line that ends it. */
+const setupBunSteps = (yml: string) => yml.match(/uses: oven-sh\/setup-bun@.*(?:\n.+)*/g) ?? []
+
+describe('Bun release workflows restore no Bun binary from the cache (#1211)', () => {
+	it.each([
+		['Changesets', changesetsYml(), 3],
+		['semantic-release', semanticYml(), 1],
+	])('%s: every setup-bun step sets no-cache', (_name, yml, count) => {
+		const steps = setupBunSteps(yml)
+		expect(steps).toHaveLength(count)
+		for (const step of steps) expect(step).toContain('\n        with:\n          no-cache: true')
+	})
+
+	it('adds no input to a pnpm workflow', () => {
+		const pnpm = buildPresetConfig('library', 'x')
+		for (const config of [pnpm, { ...pnpm, changesets: true }]) {
+			expect(renderReleaseWorkflow(config) ?? '').not.toContain('no-cache')
+		}
+	})
+})
+
 describe('Bun Changesets release workflow (#1184)', () => {
 	it('installs with Bun in every job and never calls pnpm or bun publish', () => {
 		const yml = changesetsYml()
