@@ -452,7 +452,8 @@ async function buildKnipConfig(targetDir: string, pm: PackageManager | null) {
 	if (await fs.pathExists(wsPath)) {
 		const workspaces: Record<string, unknown> = { '.': { entry, project } }
 		for (const glob of parseWorkspacePackages(await fs.readFile(wsPath, 'utf-8'))) {
-			workspaces[glob] = {}
+			// `.` is the root entry above, listed for Changesets.
+			if (glob !== '.') workspaces[glob] = {}
 		}
 		return { $schema, workspaces }
 	}

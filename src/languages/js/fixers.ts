@@ -1034,6 +1034,7 @@ export const FIXERS: Fixer[] = [
 			'apps/treeshake-check/check.mjs',
 			'apps/treeshake-check/src/entry.ts',
 			'pnpm-workspace.yaml',
+			'package.json',
 		],
 		riskLevel: 'safe-add',
 		canFixDrift: false,
@@ -1061,6 +1062,7 @@ export const FIXERS: Fixer[] = [
 				workspaceName,
 				allowedSubpath,
 				forbiddenSubpaths,
+				packageManager: (await detectPackageManager(targetDir, pkg)) ?? undefined,
 			})
 			console.error(
 				chalk.dim(

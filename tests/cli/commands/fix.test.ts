@@ -1143,6 +1143,21 @@ describe('fix targeted', () => {
 		expect(entry).toContain("'@my-org/my-lib/clipboard'")
 	})
 
+	it('fix treeshake-check lists the workspace in package.json for a Bun repo', async () => {
+		const dir = newTmpDir()
+		await fs.writeJson(join(dir, 'package.json'), {
+			name: '@my-org/my-lib',
+			packageManager: 'bun@1.3.0',
+			sideEffects: false,
+			exports: { './clipboard': './dist/clipboard.js', './storage': './dist/storage.js' },
+		})
+		await fixCommand('treeshake-check', { directory: dir, yes: true })
+
+		const pkg = await fs.readJson(join(dir, 'package.json'))
+		expect(pkg.workspaces).toEqual(['.', 'apps/*'])
+		expect(await fs.pathExists(join(dir, 'pnpm-workspace.yaml'))).toBe(false)
+	})
+
 	it('fix treeshake-check is a no-op when the package has fewer than two subpaths', async () => {
 		const dir = newTmpDir()
 		await fs.writeJson(join(dir, 'package.json'), {

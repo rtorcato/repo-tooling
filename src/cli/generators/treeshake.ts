@@ -1,13 +1,16 @@
 import path from 'node:path'
+import chalk from 'chalk'
 import fs from '../../base/safe-fs.js'
 import type { PackageManager } from '../../base/package-manager.js'
+import { approveEsbuild, readWorkspaceYaml, WORKSPACE_FILE } from './pnpm-workspace.js'
+import { listInWorkspacesField, listInWorkspaceYaml } from './workspace-members.js'
 
 export interface TreeshakeOptions {
 	workspaceName: string
 	allowedSubpath: string
 	forbiddenSubpaths: string[]
 	appDir?: string
-	/** `bun` declares the apps/* workspace in package.json instead of pnpm-workspace.yaml (#1181). */
+	/** `bun` declares the workspace in package.json instead of pnpm-workspace.yaml (#1181). */
 	packageManager?: PackageManager
 }
 
@@ -96,7 +99,10 @@ function renderEntry(workspaceName: string, allowedSubpath: string): string {
 }
 
 // The treeshake-check app lives under apps/ and depends on the root package via
-// `workspace:*`, which only resolves when a pnpm-workspace.yaml declares apps/*.
+// `workspace:*`, which only resolves when the workspace declares apps/*. The root
+// is listed too, or Changesets cannot see it (#1208).
+const WORKSPACE_MEMBERS = ['.', 'apps/*']
+
 // pnpm 11 fails install (ERR_PNPM_IGNORED_BUILDS) on any dependency with an
 // unapproved build script, approved via the `allowBuilds` map (package →
 // boolean — pnpm 11 ignores the older `onlyBuiltDependencies` list). Approve
@@ -107,6 +113,7 @@ function renderEntry(workspaceName: string, allowedSubpath: string): string {
 // Naming a package that isn't installed is a harmless no-op, so seeding the
 // docs-path entries keeps `pnpm install` green the moment an apps/docs is added.
 const WORKSPACE_YAML = `packages:
+  - '.'
   - 'apps/*'
 
 allowBuilds:
@@ -116,33 +123,64 @@ allowBuilds:
 `
 
 /**
- * Ensure a pnpm-workspace.yaml exists that globs apps/* (needed for the
- * treeshake-check app's `workspace:*` dep to resolve). Never clobbers an
- * existing file. Returns the relative path if written, else null.
+ * Ensure pnpm-workspace.yaml lists the root and apps/* (needed for the
+ * treeshake-check app's `workspace:*` dep to resolve). An existing file is merged
+ * into, never rewritten: repo-tooling's own settings-only file has no
+ * `packages:`, which would leave the app outside the workspace and the check
+ * passing without running. Returns the relative path if written, else null.
  */
 async function ensureWorkspaceYaml(targetDir: string): Promise<string | null> {
-	const wsPath = path.join(targetDir, 'pnpm-workspace.yaml')
-	if (await fs.pathExists(wsPath)) return null
-	await fs.writeFile(wsPath, WORKSPACE_YAML)
-	return 'pnpm-workspace.yaml'
+	const wsPath = path.join(targetDir, WORKSPACE_FILE)
+	if (!(await fs.pathExists(wsPath))) {
+		await fs.writeFile(wsPath, WORKSPACE_YAML)
+		return WORKSPACE_FILE
+	}
+	const yaml = await readWorkspaceYaml(wsPath)
+	const listed = listInWorkspaceYaml(yaml, WORKSPACE_MEMBERS)
+	if (listed === null) {
+		warnUnlisted(`\`packages\` in ${WORKSPACE_FILE}`)
+		return null
+	}
+	// The app is a member now, so pnpm installs its esbuild and needs the approval.
+	const approved = approveEsbuild(listed)
+	if (approved === null) {
+		console.error(
+			chalk.yellow(
+				`   \`allowBuilds\` in ${WORKSPACE_FILE} was left as is — add \`esbuild: true\` to it by hand, or \`pnpm install\` will fail`
+			)
+		)
+	}
+	const next = approved ?? listed
+	if (next === yaml) return null
+	await fs.writeFile(wsPath, next)
+	return WORKSPACE_FILE
 }
 
 /**
- * Bun's counterpart of `ensureWorkspaceYaml`: declare `apps/*` in the root
+ * Bun's counterpart of `ensureWorkspaceYaml`: the same members in the root
  * package.json `workspaces`, keeping whatever globs are already there. Returns
  * 'package.json' when it changed, else null.
  */
 async function ensureWorkspacesField(targetDir: string): Promise<string | null> {
 	const pkgPath = path.join(targetDir, 'package.json')
 	if (!(await fs.pathExists(pkgPath))) return null
-	const pkg = (await fs.readJson(pkgPath)) as Record<string, unknown>
-	const declared = pkg.workspaces
-	const globs = Array.isArray(declared) ? (declared as unknown[]) : []
-	if (!Array.isArray(declared) && declared !== undefined) return null // the { packages } form is the repo's own
-	if (globs.includes('apps/*')) return null
-	pkg.workspaces = [...globs, 'apps/*']
-	await fs.writeJson(pkgPath, pkg, { spaces: 2 })
+	// JSON.parse rejects a byte-order mark, which Windows editors like to add.
+	const source = (await fs.readFile(pkgPath, 'utf-8')).replace(/^\uFEFF/, '')
+	const pkg = JSON.parse(source) as Record<string, unknown>
+	const workspaces = listInWorkspacesField(pkg.workspaces, WORKSPACE_MEMBERS)
+	if (workspaces === pkg.workspaces) return null
+	pkg.workspaces = workspaces
+	// Keep the file's own indent (tabs included) so the diff stays small.
+	await fs.writeJson(pkgPath, pkg, { spaces: /^([ \t]+)"/m.exec(source)?.[1] ?? 2 })
 	return 'package.json'
+}
+
+function warnUnlisted(where: string): void {
+	console.error(
+		chalk.yellow(
+			`   ${where} was left as is — add ${WORKSPACE_MEMBERS.map((m) => `'${m}'`).join(' and ')} to it by hand, or the tree-shake check will not run`
+		)
+	)
 }
 
 export async function generateTreeshakeCheck(
