@@ -32,6 +32,8 @@ Install Changesets and the GitHub Action:
 pnpm add -D @changesets/cli
 ```
 
+The preset sets `"format": false`. Without it, `@changesets/cli` 3.1 or later runs your formatter on `CHANGELOG.md` during `changeset version`; Biome exits 1 there and the Version Packages PR never opens. If your `.changeset/config.json` came from an earlier release of this package, add that line yourself.
+
 ## Authoring changesets
 
 For every change that should ship in a release, the author runs:

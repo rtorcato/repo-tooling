@@ -39,6 +39,7 @@ describe('Changesets for versioning only (#1032)', () => {
 			private: true,
 		})
 		expect(await hasVersioningConfig(dir)).toBe(true)
+		expect((await fs.readJson(join(dir, '.changeset/config.json'))).format).toBe(false)
 	})
 
 	it('leaves an existing package.json alone apart from filling in what is missing', async () => {
