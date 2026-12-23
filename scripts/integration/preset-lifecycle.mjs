@@ -12,9 +12,11 @@
 // swift-library has no such dep and no npm lifecycle at all, so it runs its own
 // step list (`swift build` → `swift test` → `swiftlint`) — see swiftLifecycle.
 //
-// Usage: node scripts/integration/preset-lifecycle.mjs [preset]   (default: library)
+// Usage: node scripts/integration/preset-lifecycle.mjs [preset] [pnpm|bun]
+//        (default: library pnpm)
 // Requires: `pnpm build-cli` first, and network access to the npm registry.
-// swift-library additionally requires a Swift toolchain on PATH.
+// swift-library additionally requires a Swift toolchain on PATH, and `bun` a
+// Bun on PATH (#1187). The repo itself is still packed with pnpm either way.
 
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -30,6 +32,7 @@ stripAmbientGitEnv()
 const REPO = process.cwd()
 const CLI = path.join(REPO, 'dist', 'cli', 'index.js')
 const PRESET = process.argv[2] ?? 'library'
+const PM = process.argv[3] ?? 'pnpm'
 
 function run(cmd, args, cwd, env) {
 	console.log(`\n$ ${cmd} ${args.join(' ')}${cwd && cwd !== REPO ? `  (cwd=${cwd})` : ''}`)
@@ -71,6 +74,7 @@ if (!spec)
 	fail(
 		`preset "${PRESET}" is not wired for integration yet (have: ${Object.keys(PRESETS).join(', ')})`
 	)
+if (PM !== 'pnpm' && PM !== 'bun') fail(`unknown package manager "${PM}" (have: pnpm, bun)`)
 if (!fs.existsSync(CLI)) fail(`CLI not built at ${CLI} — run "pnpm build-cli" first`)
 
 let packDir = ''
@@ -112,8 +116,18 @@ function jsLifecycle() {
 	// 3. Scaffold and install in one go, as a user runs it. setup formats the
 	//    generated files after its install, so nothing here does it for it.
 	const pkgPath = path.join(projectDir, 'package.json')
-	scaffold([], tarballHookEnv(packDir, path.join(packDir, tgz)))
-	if (!fs.readFileSync(path.join(projectDir, 'pnpm-lock.yaml'), 'utf8').includes(tgz))
+	const tarball = path.join(packDir, tgz)
+	if (PM === 'bun') {
+		// Bun has no pnpmfile hook. setup keeps a dependency that is already
+		// there, so seed this one pointing at the tarball.
+		const devDependencies = { '@rtorcato/repo-tooling': `file:${tarball}` }
+		fs.writeFileSync(pkgPath, JSON.stringify({ devDependencies }))
+		scaffold(['--package-manager', 'bun'])
+		// setup only warns when its install fails, so this is what fails the run.
+		run('bun', ['install'], projectDir)
+	} else scaffold([], tarballHookEnv(packDir, tarball))
+	const lockfile = PM === 'bun' ? 'bun.lock' : 'pnpm-lock.yaml'
+	if (!fs.readFileSync(path.join(projectDir, lockfile), 'utf8').includes(tgz))
 		fail("setup's install did not use this branch's tarball")
 
 	// 4. Run the CLI *from the installed tarball*. Up to here the tarball is
@@ -125,10 +139,11 @@ function jsLifecycle() {
 	//    ponytail: this catches missing *modules* only. A tooling/ asset the CLI
 	//    reads at runtime could still be absent from the tarball — run a real
 	//    command here if that ever bites.
-	run('pnpm', ['exec', 'repo-tooling', '--version'], projectDir)
+	if (PM === 'bun') run('bunx', ['--no-install', 'repo-tooling', '--version'], projectDir)
+	else run('pnpm', ['exec', 'repo-tooling', '--version'], projectDir)
 
 	// 5. Build.
-	if (spec.build) run('pnpm', ['build'], projectDir)
+	if (spec.build) run(PM, ['run', 'build'], projectDir)
 	else console.log(`\nℹ️  ${PRESET} has no build script (bundler: none) — skipping build`)
 
 	// 6. Every path the package advertises (main/module/types/exports) must exist
@@ -158,7 +173,7 @@ function jsLifecycle() {
 	)
 
 	// 7. Full verify chain (typecheck + lint + test, plus publint/attw on library).
-	run('pnpm', ['verify'], projectDir)
+	run(PM, ['run', 'verify'], projectDir)
 }
 
 try {
@@ -169,7 +184,7 @@ try {
 		swiftLifecycle()
 	} else jsLifecycle()
 
-	console.log(`\n✅ ${PRESET} preset lifecycle passed`)
+	console.log(`\n✅ ${PRESET} preset lifecycle passed (${PM})`)
 	if (packDir) fs.rmSync(packDir, { recursive: true, force: true })
 	fs.rmSync(projectDir, { recursive: true, force: true })
 } catch (err) {
