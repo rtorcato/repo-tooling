@@ -14,7 +14,7 @@ import {
 	RELEASE_WORKFLOW,
 	releaseEnvironmentOf,
 } from '../../cli/generators/github-actions.js'
-import { WORKSPACE_FILE } from '../../cli/generators/pnpm-workspace.js'
+import { readWorkspaceYaml, WORKSPACE_FILE } from '../../cli/generators/pnpm-workspace.js'
 import {
 	listInWorkspacesField,
 	listInWorkspaceYaml,
@@ -150,7 +150,7 @@ export async function migrateToChangesets(
 
 	const wsPath = path.join(targetDir, WORKSPACE_FILE)
 	if (await fs.pathExists(wsPath)) {
-		const yaml = await fs.readFile(wsPath, 'utf-8')
+		const yaml = await readWorkspaceYaml(wsPath)
 		// A settings-only file declares no workspace, so there is nothing to add the root to.
 		const listed = /^packages:/m.test(yaml) ? listInWorkspaceYaml(yaml, ['.']) : null
 		if (listed !== null && listed !== yaml) {

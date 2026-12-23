@@ -7,22 +7,28 @@
 /**
  * Adds the missing `entries` to the `packages:` list of a pnpm-workspace.yaml,
  * creating the list when there is none. Returns null when `packages` is written
- * in a form this doesn't edit (an inline `[…]` list).
+ * in a form this doesn't edit (an inline `[…]` list, a quoted key). Line endings
+ * are kept.
  */
 export function listInWorkspaceYaml(yaml: string, entries: string[]): string | null {
-	const lines = yaml.split('\n')
+	const eol = yaml.includes('\r\n') ? '\r\n' : '\n'
+	const lines = yaml.split(/\r?\n/)
 	const at = lines.findIndex((l) => /^packages:\s*(#.*)?$/.test(l))
 	if (at === -1) {
-		if (/^packages\s*:/m.test(yaml)) return null
-		const block = `packages:\n${entries.map((e) => `  - '${e}'`).join('\n')}\n`
-		return yaml.trim() ? `${yaml.replace(/\n*$/, '\n')}\n${block}` : block
+		if (/^['"]?packages['"]?\s*:/m.test(yaml)) return null
+		const block = ['packages:', ...entries.map((e) => `  - '${e}'`), ''].join(eol)
+		return yaml.trim() ? `${yaml.replace(/(\r?\n)*$/, eol)}${eol}${block}` : block
 	}
 	const items: string[] = []
 	let indent: string | undefined
 	for (const l of lines.slice(at + 1)) {
 		if (/^\s*(#.*)?$/.test(l)) continue
 		const item = /^(\s*)-\s+(.*)$/.exec(l)
-		if (!item) break
+		if (!item) {
+			// An indented line that is no item: a `[…]` list on the next line, say.
+			if (indent === undefined && /^\s/.test(l)) return null
+			break
+		}
 		// New items copy the list's own indent: mixing two is invalid YAML.
 		indent ??= item[1]
 		items.push(
@@ -35,7 +41,7 @@ export function listInWorkspaceYaml(yaml: string, entries: string[]): string | n
 	const missing = entries.filter((e) => !items.includes(e))
 	if (missing.length === 0) return yaml
 	lines.splice(at + 1, 0, ...missing.map((e) => `${indent ?? '  '}- '${e}'`))
-	return lines.join('\n')
+	return lines.join(eol)
 }
 
 /**

@@ -2,7 +2,7 @@ import path from 'node:path'
 import chalk from 'chalk'
 import fs from '../../base/safe-fs.js'
 import type { PackageManager } from '../../base/package-manager.js'
-import { approveEsbuild, WORKSPACE_FILE } from './pnpm-workspace.js'
+import { approveEsbuild, readWorkspaceYaml, WORKSPACE_FILE } from './pnpm-workspace.js'
 import { listInWorkspacesField, listInWorkspaceYaml } from './workspace-members.js'
 
 export interface TreeshakeOptions {
@@ -135,14 +135,22 @@ async function ensureWorkspaceYaml(targetDir: string): Promise<string | null> {
 		await fs.writeFile(wsPath, WORKSPACE_YAML)
 		return WORKSPACE_FILE
 	}
-	const yaml = await fs.readFile(wsPath, 'utf-8')
+	const yaml = await readWorkspaceYaml(wsPath)
 	const listed = listInWorkspaceYaml(yaml, WORKSPACE_MEMBERS)
 	if (listed === null) {
 		warnUnlisted(`\`packages\` in ${WORKSPACE_FILE}`)
 		return null
 	}
 	// The app is a member now, so pnpm installs its esbuild and needs the approval.
-	const next = approveEsbuild(listed)
+	const approved = approveEsbuild(listed)
+	if (approved === null) {
+		console.error(
+			chalk.yellow(
+				`   \`allowBuilds\` in ${WORKSPACE_FILE} was left as is — add \`esbuild: true\` to it by hand, or \`pnpm install\` will fail`
+			)
+		)
+	}
+	const next = approved ?? listed
 	if (next === yaml) return null
 	await fs.writeFile(wsPath, next)
 	return WORKSPACE_FILE

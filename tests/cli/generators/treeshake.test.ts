@@ -1,6 +1,6 @@
 import fs from 'fs-extra'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
 	generateTreeshakeCheck,
 	inferSubpathsFromExports,
@@ -106,6 +106,59 @@ describe('generateTreeshakeCheck', () => {
 
 		expect(await generate(dir)).not.toContain('pnpm-workspace.yaml')
 		expect(await fs.readFile(file, 'utf-8')).toBe(ws)
+	})
+
+	it.each([
+		[
+			'CRLF, flush-left',
+			"packages:\r\n- 'packages/*'\r\n",
+			"packages:\r\n- '.'\r\n- 'apps/*'\r\n- 'packages/*'\r\n\r\n# pnpm",
+		],
+		[
+			'CRLF, indented and already listed',
+			"packages:\r\n  - '.'\r\n  - 'apps/*'\r\nallowBuilds:\r\n  sharp: true\r\n",
+			'allowBuilds:\r\n  esbuild: true\r\n  sharp: true\r\n',
+		],
+		[
+			'4-space allowBuilds',
+			"packages:\n    - 'apps/*'\nallowBuilds:\n    # mine\n    sharp: true\n",
+			"packages:\n    - '.'\n    - 'apps/*'\nallowBuilds:\n    esbuild: true\n    # mine\n    sharp: true\n",
+		],
+		[
+			'an empty allowBuilds key',
+			"allowBuilds:\nverifyDepsBeforeRun: false\npackages:\n  - '.'\n  - 'apps/*'\n",
+			'allowBuilds:\n  esbuild: true\nverifyDepsBeforeRun: false\n',
+		],
+		[
+			'a byte-order mark',
+			'\uFEFFallowBuilds:\n  sharp: true\n',
+			'allowBuilds:\n  esbuild: true\n  sharp: true\n',
+		],
+	])('keeps the indent and line endings (%s)', async (_, before, expected) => {
+		const dir = newTmpDir()
+		await fs.writeFile(join(dir, 'pnpm-workspace.yaml'), before)
+		await generate(dir)
+		const ws = await fs.readFile(join(dir, 'pnpm-workspace.yaml'), 'utf-8')
+		expect(ws).toContain(expected)
+		if (before.includes('\r\n')) expect(ws.replace(/\r\n/g, '')).not.toMatch(/[\r\n]/)
+	})
+
+	it.each([
+		['allowBuilds: {}', "packages:\n  - '.'\n  - 'apps/*'\nallowBuilds: {}\n"],
+		[
+			'an inline allowBuilds map',
+			"packages: # x\n  - '.'\n  - 'apps/*'\nallowBuilds: { sharp: true }\n",
+		],
+		['a packages list on the next line', "packages:\n  ['packages/*']\n"],
+		['a quoted packages key', "'packages':\n  - 'packages/*'\n"],
+	])('leaves %s alone and says so', async (_, before) => {
+		const warn = vi.spyOn(console, 'error').mockImplementation(() => {})
+		const dir = newTmpDir()
+		await fs.writeFile(join(dir, 'pnpm-workspace.yaml'), before)
+		expect(await generate(dir)).not.toContain('pnpm-workspace.yaml')
+		expect(await fs.readFile(join(dir, 'pnpm-workspace.yaml'), 'utf-8')).toBe(before)
+		expect(warn).toHaveBeenCalledWith(expect.stringContaining('by hand'))
+		warn.mockRestore()
 	})
 
 	it('keeps a hand-made esbuild build decision', async () => {
