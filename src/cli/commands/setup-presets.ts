@@ -553,15 +553,8 @@ export function computeFileList(config: ProjectConfig): string[] {
 			'.github/workflows/release-please.yml'
 		)
 	if (config.oxlint) files.push('.oxlintrc.json')
-	if (config.treeshakeCheck && config.projectType === 'library') {
-		files.push(
-			'apps/treeshake-check/package.json',
-			'apps/treeshake-check/check.mjs',
-			'apps/treeshake-check/src/entry.ts'
-		)
-	}
 	// pnpm-workspace.yaml carries the family-wide pnpm settings (#314) plus, where
-	// they apply, build-script approvals and the treeshake path's apps/* glob —
+	// they apply, build-script approvals —
 	// so it's written for every JS scaffold.
 	files.push('pnpm-workspace.yaml')
 	if (config.aiSetup) {

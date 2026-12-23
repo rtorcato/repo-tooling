@@ -14,18 +14,12 @@ import { ensurePnpmSettings, familyGlob } from './pnpm-workspace.js'
 import { generateGitConfigs } from './git.js'
 import { generateGitHubActions } from './github-actions.js'
 import { generateLintingConfigs } from './linting.js'
-import {
-	generateKnipConfig,
-	generateMiscBaseline,
-	generateSizeLimitConfig,
-	generateVscodeExtensions,
-} from './misc.js'
+import { generateMiscBaseline, generateSizeLimitConfig, generateVscodeExtensions } from './misc.js'
 import { generatePackageJson } from './package-json.js'
 import { generateReadme } from './readme.js'
 import { generateSecurityConfigs } from './security.js'
 import { generateStarter, hasSource } from './starter.js'
 import { generateTestingConfigs } from './testing.js'
-import { generateTreeshakeCheck, inferSubpathsFromExports } from './treeshake.js'
 import { generateTSConfig } from './tsconfig.js'
 import { generateTailwind } from './tailwind.js'
 import { ensureVitePlusWorkspace } from './vite-plus.js'
@@ -122,31 +116,10 @@ export async function generateConfigs(
 		await generateBuildConfigs(config, targetDir)
 	}
 
-	// Tree-shake verification check (libraries only, when opted-in)
-	if (config.treeshakeCheck && config.projectType === 'library') {
-		const pkgPath = path.join(targetDir, 'package.json')
-		const pkg = (await fs.readJson(pkgPath)) as Record<string, unknown>
-		const { allCandidates, defaultAllowed } = inferSubpathsFromExports(pkg)
-		if (defaultAllowed && allCandidates.length >= 2) {
-			await generateTreeshakeCheck(targetDir, {
-				workspaceName: config.projectName,
-				allowedSubpath: defaultAllowed,
-				forbiddenSubpaths: allCandidates.filter((s) => s !== defaultAllowed),
-				packageManager: pm,
-			})
-			// treeshake-check writes pnpm-workspace.yaml; regenerate knip so it
-			// picks up the workspaces form (the baseline pass above ran before the
-			// workspace file existed and emitted the flat single-package form).
-			await generateKnipConfig(targetDir, pm)
-		}
-	}
-
 	// The catalog that package.json's `catalog:` vite-plus spec resolves against.
 	if (config.vitePlus) await ensureVitePlusWorkspace(targetDir)
 
-	// Approve esbuild's build script for pnpm 11 via pnpm-workspace.yaml. Runs
-	// after the treeshake-check path so its richer workspace file (if written)
-	// is never clobbered.
+	// Approve esbuild's build script for pnpm 11 via pnpm-workspace.yaml.
 	await ensureBuildApprovals(config, targetDir)
 
 	// Family-wide pnpm settings (#314). Runs last of the workspace writers so it
@@ -166,7 +139,7 @@ export async function generateConfigs(
 	} else {
 		// What replaces them for Bun (#1182): install policy in bunfig.toml and build
 		// approvals in package.json. Run once the workspace writers above are done, so
-		// the own-package list sees the apps/* workspace the treeshake check added.
+		// the own-package list sees every workspace.
 		const pkg = (await fs.readJson(path.join(targetDir, 'package.json'))) as Record<string, unknown>
 		await ensureTrustedDependencies(targetDir, bundlerNeedsEsbuild(config))
 		await ensureBunInstallPolicy(targetDir, pkg)

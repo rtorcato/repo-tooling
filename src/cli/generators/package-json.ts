@@ -24,7 +24,12 @@ export async function generatePackageJson(config: ProjectConfig, targetDir: stri
 	}
 
 	const pmName = packageManagerOf(config)
-	const includeTreeshake = Boolean(config.treeshakeCheck && config.projectType === 'library')
+	// Only for a check app that is already there: `setup` writes just `.` to a
+	// library's `exports`, so it cannot create one, and a filter that matches no
+	// package exits 0 having checked nothing (#1214).
+	const includeTreeshake =
+		Boolean(config.treeshakeCheck && config.projectType === 'library') &&
+		(await fs.pathExists(path.join(targetDir, 'apps', 'treeshake-check', 'check.mjs')))
 
 	const generatedScripts = getScripts(config, { includeTreeshake })
 	const existingScripts: Record<string, string> = (existingPackageJson as any)?.scripts ?? {}
