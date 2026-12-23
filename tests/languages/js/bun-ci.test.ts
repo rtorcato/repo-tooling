@@ -48,6 +48,8 @@ describe('Bun CI templates (#1183)', () => {
 		await generateGitHubActions(bunConfig, dir)
 		const ci = await read(dir, '.github/workflows/ci.yml')
 		expect(ci).not.toContain('pnpm')
+		// A Bun < 1.2 repo has only `bun.lockb` (#1195).
+		expect(ci).toContain("hashFiles('**/bun.lock', '**/bun.lockb')")
 		expect(ci).not.toMatch(/\bbun test\b/) // Bun's own runner, not the script
 		expect(ci).toMatchSnapshot()
 	})
@@ -64,6 +66,7 @@ describe('Bun CI templates (#1183)', () => {
 		expect(docs).not.toContain('pnpm')
 		// The job can write to the repo, so it restores no installed packages (#1196).
 		expect(docs).not.toContain('node_modules')
+		expect(docs).toContain("hashFiles('**/bun.lock', '**/bun.lockb')")
 		expect(docs).toMatchSnapshot()
 	})
 

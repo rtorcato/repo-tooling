@@ -46,6 +46,8 @@ export interface PackageManagerCommands {
 	addDev(pkg: string): string
 	/** The lockfile this manager writes. */
 	readonly lockfile: string
+	/** The quoted `hashFiles()` arguments that key the CI dependency cache. */
+	readonly lockfileHash: string
 	/** What `actions/cache` stores for the dependency download cache. */
 	readonly cacheDir: string
 	/** The GitHub Actions step that puts the manager on PATH, as `uses:` plus its name. */
@@ -62,6 +64,7 @@ const PNPM: PackageManagerCommands = {
 	filter: (pattern, script) => `pnpm --filter=${pattern} run ${script}`,
 	addDev: (pkg) => `pnpm add -D ${pkg}`,
 	lockfile: 'pnpm-lock.yaml',
+	lockfileHash: "'**/pnpm-lock.yaml'",
 	cacheDir: '~/.pnpm-store',
 	setupStep: { name: 'Setup pnpm', uses: 'pnpm/action-setup@v6' },
 }
@@ -77,6 +80,8 @@ const BUN: PackageManagerCommands = {
 	filter: (pattern, script) => `bun run --filter '${pattern}' ${script}`,
 	addDev: (pkg) => `bun add -d ${pkg}`,
 	lockfile: 'bun.lock',
+	// Bun < 1.2 writes only `bun.lockb`; hashing no file never refreshes the cache (#1195).
+	lockfileHash: "'**/bun.lock', '**/bun.lockb'",
 	cacheDir: '~/.bun/install/cache',
 	// Pinned in action-pins.ts.
 	setupStep: { name: 'Setup Bun', uses: 'oven-sh/setup-bun@v2' },
