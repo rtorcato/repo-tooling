@@ -4,9 +4,9 @@
  *
  * Everything here is Node-specific — `setup-node`, the install, the dependency
  * cache, the script commands, spelled for pnpm or Bun by the table in
- * `src/base/package-manager.ts` (#1183). The GitLab template and the release
- * workflows are still pnpm-only. The shell around it lives in `src/base/ci.ts`
- * and is shared with Swift/Perl/Python (#287/#289/#290).
+ * `src/base/package-manager.ts` (#1183), as are the release workflows (#1184).
+ * The GitLab template is still pnpm-only. The shell around it lives in
+ * `src/base/ci.ts` and is shared with Swift/Perl/Python (#287/#289/#290).
  */
 import { pinActions } from '../../base/action-pins.js'
 import {
@@ -21,6 +21,7 @@ import {
 	type PackageManagerCommands,
 	packageManagerCommands,
 	packageManagerOf,
+	PUBLISHED_DEPENDENCY_GROUPS,
 } from '../../base/package-manager.js'
 import type { ProjectConfig } from '../../cli/commands/setup.js'
 
@@ -831,18 +832,21 @@ export const RELEASE_WORKFLOW = '.github/workflows/release.yml'
 export function renderReleaseWorkflow(config: ProjectConfig, opts: JobOptions = {}): string | null {
 	if (config.changesets) return renderChangesetsRelease(config, opts)
 	if (config.projectType !== 'library' || !config.semanticRelease) return null
+	const pm = packageManagerCommands(packageManagerOf(config))
+	// Ends in a blank line, so it sits between two steps; empty for pnpm.
+	const guard = pm.name === 'bun' ? `\n${SPEC_GUARD_STEP}` : ''
 	const build =
 		buildsSomething(config, opts) && hasScript(opts, 'build')
 			? `
       - name: 🏗️ Build project
-        run: pnpm build
+        run: ${pm.script('build')}
 `
 			: ''
 	const test =
 		config.testing.framework !== 'none' && hasScript(opts, 'test')
 			? `
       - name: 🧪 Run tests
-        run: pnpm test
+        run: ${pm.script('test')}
 `
 			: ''
 	return pinActions(`${RELEASE_WORKFLOW_HEADER}  release:
@@ -876,11 +880,11 @@ ${RELEASE_JOB_GATE.map((l) => `    ${l}`).join('\n')}
           node-version-file: .nvmrc
           registry-url: 'https://registry.npmjs.org'
 
-      - name: 📦 Setup pnpm
-        uses: pnpm/action-setup@v6
+      - name: 📦 ${pm.setupStep.name}
+        uses: ${pm.setupStep.uses}
 
       - name: 📦 Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: ${pm.frozenInstall}
 ${build}${test}
       - name: 🔧 Configure Git
         run: |
@@ -892,7 +896,7 @@ ${build}${test}
       # future npm major can't change publishing unannounced.
       - name: 📦 Upgrade npm for OIDC trusted publishing
         run: npm install -g npm@^11.5.1
-
+${guard}
       - name: 🚀 Run semantic-release
         # Publishes to npm via OIDC trusted publishing — no NPM_TOKEN. Requires
         # the \`id-token: write\` permission above + a trusted publisher configured
@@ -917,14 +921,10 @@ ${build}${test}
 `)
 }
 
-/**
- * Prints `release=true` to $GITHUB_OUTPUT when a public workspace package's
- * version is not on npm yet, i.e. the push merged the Version Packages PR.
- * A 404 means unpublished; any other npm error fails the step rather than
- * guessing either way. Exported so the tests can run it against stubs.
- */
-export const UNPUBLISHED_CHECK = `release=false
-for spec in $(pnpm -r ls --depth -1 --json | jq -r '.[] | select(.private != true and .name and .version) | "\\(.name)@\\(.version)"'); do
+/** The shell loop both unpublished checks share, over `name@version` words. */
+function unpublishedCheck(specs: string, prelude = ''): string {
+	return `release=false
+${prelude}for spec in ${specs}; do
   if out=$(npm view "$spec" version 2>&1); then
     continue
   elif printf '%s' "$out" | grep -q E404; then
@@ -936,6 +936,86 @@ for spec in $(pnpm -r ls --depth -1 --json | jq -r '.[] | select(.private != tru
   fi
 done
 echo "release=$release" >> "$GITHUB_OUTPUT"`
+}
+
+/**
+ * Prints `release=true` to $GITHUB_OUTPUT when a public workspace package's
+ * version is not on npm yet, i.e. the push merged the Version Packages PR.
+ * A 404 means unpublished; any other npm error fails the step rather than
+ * guessing either way. Exported so the tests can run it against stubs.
+ */
+export const UNPUBLISHED_CHECK = unpublishedCheck(
+	`$(pnpm -r ls --depth -1 --json | jq -r '.[] | select(.private != true and .name and .version) | "\\(.name)@\\(.version)"')`
+)
+
+/**
+ * Node source that collects `packages`: the named, non-private ones among the
+ * root and everything the `workspaces` globs match, as `pnpm -r ls` lists them.
+ * Needs Node 22 for `fs.globSync`; an older one fails the step.
+ */
+const WORKSPACE_WALK = `const fs = require('node:fs')
+const path = require('node:path')
+const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
+const field = read('package.json').workspaces
+const globs = (Array.isArray(field) ? field : field?.packages) ?? []
+const match = (glob) =>
+  fs
+    .globSync(path.posix.join(glob, 'package.json'))
+    .filter((file) => !file.split(path.sep).includes('node_modules'))
+const excluded = new Set(globs.filter((g) => g.startsWith('!')).flatMap((g) => match(g.slice(1))))
+const files = new Set(['package.json', ...globs.filter((g) => !g.startsWith('!')).flatMap(match)])
+const packages = [...files]
+  .filter((file) => !excluded.has(file))
+  .map(read)
+  .filter((pkg) => pkg.private !== true && pkg.name)`
+
+/** `UNPUBLISHED_CHECK` for a Bun repo, which has no `pnpm -r ls` (#1184). */
+export const BUN_UNPUBLISHED_CHECK = unpublishedCheck(
+	'$(cat "$specs")',
+	// Listed into a file first, so a failing walk fails the step.
+	`specs=$(mktemp)
+node > "$specs" <<'EOF'
+${WORKSPACE_WALK}
+for (const pkg of packages) if (pkg.version) process.stdout.write(pkg.name + '@' + pkg.version + '\\n')
+EOF
+`
+)
+
+/**
+ * Fails a Bun publish that would ship a `workspace:` or `catalog:` spec (#1184).
+ * A Bun repo publishes with `npm publish`, which leaves them in the tarball as
+ * written (changesets/changesets#2334), so the package would not install.
+ * `doctor` runs the same check (`bun publish specs`).
+ */
+export const UNRESOLVED_SPEC_GUARD = `node <<'EOF'
+${WORKSPACE_WALK}
+const bad = packages.flatMap((pkg) =>
+  ${JSON.stringify(PUBLISHED_DEPENDENCY_GROUPS).replaceAll('"', "'")}.flatMap((group) =>
+    Object.entries(pkg[group] ?? {})
+      .filter(([, spec]) => /^(workspace|catalog):/.test(spec))
+      .map(([name, spec]) => pkg.name + ': ' + group + '.' + name + ' is ' + spec)
+  )
+)
+for (const line of bad) process.stdout.write('::error title=Unpublishable dependency::' + line + '\\n')
+if (bad.length > 0) {
+  process.stdout.write('::error::npm publish ships workspace: and catalog: specs as written. Use a plain semver range.\\n')
+  process.exitCode = 1
+}
+EOF`
+
+/** `script` as the body of a step's `run: |` block. */
+function runBlock(script: string): string {
+	return script
+		.split('\n')
+		.map((l) => `          ${l}`)
+		.join('\n')
+}
+
+const SPEC_GUARD_STEP = `      # npm publish ships workspace: and catalog: specs unresolved, so fail first.
+      - name: 🔎 Check for unpublishable dependency specs
+        run: |
+${runBlock(UNRESOLVED_SPEC_GUARD)}
+`
 
 /**
  * The token the Changesets release jobs push and open PRs with (#1030): a
@@ -998,6 +1078,19 @@ const RELEASE_CREDENTIAL_STEPS = `      # A GitHub App token opens the Version P
  * environment stay: npm trusted publishing is bound to both.
  */
 function renderChangesetsRelease(config: ProjectConfig, opts: JobOptions): string {
+	const pm = packageManagerCommands(packageManagerOf(config))
+	const bun = pm.name === 'bun'
+	// bun.lock records workspace versions, so a bump has to refresh it
+	// (oven-sh/bun#18906). The action runs its scripts without a shell, hence
+	// `bash -c`; no lifecycle script runs while the release token is in reach.
+	const versionScript = bun
+		? 'bash -c "bun changeset version && bun install --lockfile-only --ignore-scripts"'
+		: 'pnpm changeset version'
+	// `changeset publish` falls back to `npm publish` in a Bun repo, which keeps
+	// OIDC and provenance. Never `bun publish`: it supports neither.
+	const publishScript = bun ? 'bun changeset publish' : 'pnpm changeset publish'
+	const unpublished = runBlock(bun ? BUN_UNPUBLISHED_CHECK : UNPUBLISHED_CHECK)
+	const guard = bun ? `\n${SPEC_GUARD_STEP}` : ''
 	// The version job is ungated and holds the release token, so no dependency
 	// install script runs there; `changeset version` needs no build.
 	const setup = (publish: boolean) => `      - name: 📦 Setup Node.js
@@ -1005,21 +1098,21 @@ function renderChangesetsRelease(config: ProjectConfig, opts: JobOptions): strin
         with:
           node-version-file: .nvmrc${publish ? "\n          registry-url: 'https://registry.npmjs.org'" : ''}
 
-      - name: 📦 Setup pnpm
-        uses: pnpm/action-setup@v6
+      - name: 📦 ${pm.setupStep.name}
+        uses: ${pm.setupStep.uses}
 
       - name: 📦 Install dependencies
-        run: pnpm install --frozen-lockfile${publish ? '' : ' --ignore-scripts'}
+        run: ${pm.frozenInstall}${publish ? '' : ' --ignore-scripts'}
 `
 	const build =
 		buildsSomething(config, opts) && hasScript(opts, 'build')
 			? `
       - name: 🏗️ Build packages
-        run: pnpm build
+        run: ${pm.script('build')}
 `
 			: ''
 	const changesetsInputs = `          github-token: ${RELEASE_TOKEN_EXPR}
-          version-script: pnpm changeset version
+          version-script: ${versionScript}
           commit-message: 'chore(release): version packages'
           pr-title: 'chore(release): version packages'`
 	return pinActions(`name: 🚀 Release
@@ -1077,9 +1170,7 @@ ${changesetsInputs}
         id: unpublished
         if: steps.changesets.outputs.has-changesets == 'false'
         run: |
-${UNPUBLISHED_CHECK.split('\n')
-	.map((l) => `          ${l}`)
-	.join('\n')}
+${unpublished}
 
   # No environment, so it never asks for an approval. It queues in the \`release\`
   # group behind any publish still waiting for one, then re-runs the npm check:
@@ -1107,9 +1198,7 @@ ${setup(false)}
       - name: 🔎 Re-check for a version not on npm yet
         id: unpublished
         run: |
-${UNPUBLISHED_CHECK.split('\n')
-	.map((l) => `          ${l}`)
-	.join('\n')}
+${unpublished}
 
   publish:
     needs: [version, gate]
@@ -1151,14 +1240,14 @@ ${setup(true)}${build}
       # future npm major can't change publishing unannounced.
       - name: 📦 Upgrade npm for OIDC trusted publishing
         run: npm install -g npm@^11.5.1
-
+${guard}
       # Publishes every package whose version is not on npm yet (with the pre
       # mode tag, e.g. beta), then tags it and creates its GitHub release. No
       # NPM_TOKEN: OIDC trusted publishing, via \`id-token: write\` above.
       - name: 🚀 Publish to npm
         uses: changesets/action@v2.1.2
         with:
-          publish-script: pnpm changeset publish
+          publish-script: ${publishScript}
 ${changesetsInputs}
 `)
 }

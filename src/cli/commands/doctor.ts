@@ -9,7 +9,7 @@ import {
 	renderReleaseWorkflow,
 	scriptsOf,
 } from '../../languages/js/ci.js'
-import { inferCiConfig, inferReleaseConfig, staleRecordFields } from '../../languages/js/fixers.js'
+import { inferCiConfig, staleRecordFields } from '../../languages/js/fixers.js'
 import {
 	checkNpmTrustedPublishers,
 	checkPublishJob,
@@ -116,6 +116,7 @@ import {
 	checkTailwind,
 	checkBuildApprovals,
 	checkBunBuildApprovals,
+	checkBunPublishSpecs,
 	checkBunSettings,
 	checkPnpmWorkspace,
 	checkTreeshakeSetup,
@@ -822,6 +823,7 @@ async function runChecks(
 	if ((await detectPackageManager(targetDir, pkg)) === 'bun') {
 		results.push(await checkBunSettings(targetDir, pkg))
 		results.push(await checkBunBuildApprovals(targetDir, pkg))
+		results.push(await checkBunPublishSpecs(targetDir, pkg))
 	}
 	results.push(await checkClaudeWorktreeSettings(targetDir, pkg))
 	// Turborepo is monorepo-only — only surface the check when a workspace exists.
@@ -849,7 +851,7 @@ async function runChecks(
 				commitlint: hasCommitlint(pkg),
 				nodeFloor: nodeFloorOf(pkg),
 			}),
-			presetRelease: renderReleaseWorkflow(inferReleaseConfig(pkg, targetDir), {
+			presetRelease: renderReleaseWorkflow(await inferCiConfig(pkg, targetDir), {
 				scripts: scriptsOf(pkg),
 			}),
 			language,

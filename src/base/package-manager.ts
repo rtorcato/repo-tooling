@@ -16,6 +16,13 @@ export function isPackageManager(value: unknown): value is PackageManager {
 	return (PACKAGE_MANAGERS as readonly unknown[]).includes(value)
 }
 
+/** The dependency groups a published package.json hands to whoever installs it. */
+export const PUBLISHED_DEPENDENCY_GROUPS = [
+	'dependencies',
+	'peerDependencies',
+	'optionalDependencies',
+] as const
+
 /**
  * The commands a generator writes, per package manager, so none of them has to
  * hardcode `pnpm …` (#1180). The later steps of the Bun plan wire the generators

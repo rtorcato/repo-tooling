@@ -3,8 +3,8 @@ import fs from 'fs-extra'
 import type { BadgeAudience, FileCheck, GitHooksProfile } from '../../base/checks.js'
 import { checkFile, hookHasUncommented } from '../../base/checks.js'
 import { type GitExec, realGitExec } from '../../base/git-identity.js'
-import { gitRoot } from '../../base/github-settings.js'
-import { detectPackageManager } from '../../base/package-manager.js'
+import { gitRoot, publicWorkspacePackages } from '../../base/github-settings.js'
+import { detectPackageManager, PUBLISHED_DEPENDENCY_GROUPS } from '../../base/package-manager.js'
 import {
 	CLAUDE_SETTINGS_FILE,
 	readClaudeSettings,
@@ -1653,6 +1653,31 @@ export async function checkPnpmWorkspace(dir: string, pkg: Pkg | null): Promise<
  * The Bun install policy repo-tooling manages (#1182): the `[install]` settings in
  * `bunfig.toml`. Only called for a Bun repo, the counterpart of `pnpm settings`.
  */
+export async function checkBunPublishSpecs(dir: string, pkg: Pkg | null): Promise<CheckResult> {
+	const check = 'bun publish specs'
+	const members = (await publicWorkspacePackages(dir)).filter((m) => m.dir !== '.')
+	const published = [...(pkg && pkg.private !== true ? [pkg] : []), ...members.map((m) => m.pkg)]
+	if (published.length === 0) {
+		return { check, status: 'optional-missing', detail: 'no public package to publish' }
+	}
+	const bad = published.flatMap((p) =>
+		PUBLISHED_DEPENDENCY_GROUPS.flatMap((group) =>
+			Object.entries((p[group] ?? {}) as Record<string, unknown>)
+				.filter(([, spec]) => /^(workspace|catalog):/.test(String(spec)))
+				.map(([name, spec]) => `${String(p.name)}: ${group}.${name} is ${String(spec)}`)
+		)
+	)
+	if (bad.length === 0) {
+		return { check, status: 'ok', detail: 'no workspace: or catalog: spec would be published' }
+	}
+	return {
+		check,
+		status: 'drift',
+		detail: bad.join('; '),
+		hint: 'Use a plain semver range: `npm publish` ships these specs as written, and the release workflow refuses them',
+	}
+}
+
 export async function checkBunSettings(dir: string, pkg: Pkg | null): Promise<CheckResult> {
 	const check = 'bun settings'
 	const file = path.join(dir, BUNFIG_FILE)

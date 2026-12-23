@@ -716,18 +716,19 @@ export const FIXERS: Fixer[] = [
 			// template and leave ci.yml alone (#938), as the gate above does.
 			if (result.check === 'GitHub Actions' && onlyChangesetsReleaseDrift(result.detail)) {
 				const releasePath = path.join(targetDir, RELEASE_WORKFLOW)
-				const release = renderReleaseWorkflow(inferReleaseConfig(pkg, targetDir), {
+				const releaseConfig = await inferCiConfig(pkg, targetDir)
+				const release = renderReleaseWorkflow(releaseConfig, {
 					scripts: scriptsOf(pkg),
 					releaseEnvironment: releaseEnvironmentOf(await fs.readFile(releasePath, 'utf-8')),
 				})
 				if (release) {
 					await fs.writeFile(releasePath, release)
 					const filesWritten = [RELEASE_WORKFLOW]
-					if (
-						(await detectPackageManager(targetDir, pkg)) !== 'bun' &&
-						(await pnpmSetupNeedsVersion(targetDir)) &&
-						(await ensurePackageManager(targetDir)) === 'added'
-					) {
+					const added =
+						releaseConfig.packageManager === 'bun'
+							? await ensurePackageManager(targetDir, undefined, 'bun')
+							: (await pnpmSetupNeedsVersion(targetDir)) && (await ensurePackageManager(targetDir))
+					if (added === 'added') {
 						filesWritten.push('package.json')
 					}
 					return { filesWritten }
@@ -749,8 +750,7 @@ export const FIXERS: Fixer[] = [
 			// `pnpm/action-setup` without a `version:` input dies at setup with "No
 			// pnpm version is specified" unless packageManager is set — so pin it
 			// then, and only then; otherwise leave package.json alone (#779). Never in
-			// a Bun repo: its release.yml is still pnpm, and a `pnpm@` pin would
-			// turn it into a pnpm repo (#1183).
+			// a Bun repo: a `pnpm@` pin would turn it into a pnpm repo (#1183).
 			if (
 				config.packageManager !== 'bun' &&
 				(await pnpmSetupNeedsVersion(targetDir)) &&
@@ -762,7 +762,7 @@ export const FIXERS: Fixer[] = [
 			// release is current (#1196).
 			if (
 				config.packageManager === 'bun' &&
-				filesWritten.includes(CI_WORKFLOW) &&
+				(filesWritten.includes(CI_WORKFLOW) || filesWritten.includes(RELEASE_WORKFLOW)) &&
 				(await ensurePackageManager(targetDir, undefined, 'bun')) === 'added'
 			) {
 				filesWritten.push('package.json')
