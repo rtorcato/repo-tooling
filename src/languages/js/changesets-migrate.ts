@@ -14,7 +14,11 @@ import {
 	RELEASE_WORKFLOW,
 	releaseEnvironmentOf,
 } from '../../cli/generators/github-actions.js'
-import { WORKSPACE_FILE } from '../../cli/generators/pnpm-workspace.js'
+import { readWorkspaceYaml, WORKSPACE_FILE } from '../../cli/generators/pnpm-workspace.js'
+import {
+	listInWorkspacesField,
+	listInWorkspaceYaml,
+} from '../../cli/generators/workspace-members.js'
 import { copyPreset } from '../../cli/utils/copy-preset.js'
 import { buildPresetConfig } from '../../cli/commands/setup-presets.js'
 import { CHANGESETS_CLI_RANGE, RELEASE_TOOL_CHECK } from './checks.js'
@@ -64,36 +68,6 @@ export async function publishedVersion(name: string, npm: NpmExec): Promise<stri
 		`could not read the published version of ${name} from npm: ${printable(res.stderr.trim().split('\n')[0] ?? 'no output', 200)}`,
 		'check the network and `npm view` access, then re-run `fix changesets-migrate`'
 	)
-}
-
-/** Lists the repo root `.` in a `packages:` block that omits it, or Changesets cannot see the root package. */
-function listRootPackage(yaml: string): string {
-	const lines = yaml.split('\n')
-	const at = lines.findIndex((l) => /^packages:\s*$/.test(l))
-	if (at === -1) return yaml
-	const items: string[] = []
-	for (const l of lines.slice(at + 1)) {
-		if (/^\s*#/.test(l) || l.trim() === '') continue
-		if (!/^\s+-\s/.test(l)) break
-		items.push(
-			l
-				.replace(/^\s+-\s*/, '')
-				.replace(/\s+#.*$/, '')
-				.replace(/^['"]|['"]$/g, '')
-		)
-	}
-	if (items.includes('.')) return yaml
-	lines.splice(at + 1, 0, "  - '.'")
-	return lines.join('\n')
-}
-
-/** `listRootPackage` for package.json `workspaces`, in the array or `{ packages }` form. */
-function listBunRootPackage(field: unknown): unknown {
-	if (Array.isArray(field)) return field.includes('.') ? field : ['.', ...field]
-	const packages = (field as { packages?: unknown }).packages
-	return Array.isArray(packages)
-		? { ...(field as object), packages: listBunRootPackage(packages) }
-		: field
 }
 
 export async function migrateToChangesets(
@@ -162,7 +136,7 @@ export async function migrateToChangesets(
 	}
 	if (version) next.version = version
 	// Bun's workspaces live in package.json: the root has to be listed there too.
-	if (bun && next.workspaces) next.workspaces = listBunRootPackage(next.workspaces)
+	if (bun && next.workspaces) next.workspaces = listInWorkspacesField(next.workspaces, ['.'])
 	// `setup-bun` reads the pin, and without it installs whatever release is current.
 	if (bun) next.packageManager ||= `bun@${packageManagerPinVersion('bun')}`
 	// Keep the file's own indent (tabs included) so the diff stays small.
@@ -176,9 +150,10 @@ export async function migrateToChangesets(
 
 	const wsPath = path.join(targetDir, WORKSPACE_FILE)
 	if (await fs.pathExists(wsPath)) {
-		const yaml = await fs.readFile(wsPath, 'utf-8')
-		const listed = listRootPackage(yaml)
-		if (listed !== yaml) {
+		const yaml = await readWorkspaceYaml(wsPath)
+		// A settings-only file declares no workspace, so there is nothing to add the root to.
+		const listed = /^packages:/m.test(yaml) ? listInWorkspaceYaml(yaml, ['.']) : null
+		if (listed !== null && listed !== yaml) {
 			await fs.writeFile(wsPath, listed)
 			written.push(WORKSPACE_FILE)
 		}

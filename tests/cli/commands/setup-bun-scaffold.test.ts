@@ -171,7 +171,7 @@ describe('setup preflight for bun', () => {
 describe('workspaces for bun', () => {
 	const exportsMap = { '.': './dist/index.js', './a': './dist/a.js', './b': './dist/b.js' }
 
-	it('declares apps/* in package.json for the treeshake check, with no pnpm-workspace.yaml', async () => {
+	it('declares the root and apps/* in package.json for the treeshake check, with no pnpm-workspace.yaml', async () => {
 		const dir = newTmpDir()
 		await fs.writeJson(join(dir, 'package.json'), { name: 'demo', exports: exportsMap })
 		const written = await generateTreeshakeCheck(dir, {
@@ -183,7 +183,7 @@ describe('workspaces for bun', () => {
 		expect(written).toContain('package.json')
 		expect(written).not.toContain('pnpm-workspace.yaml')
 		expect(await fs.pathExists(join(dir, 'pnpm-workspace.yaml'))).toBe(false)
-		expect((await fs.readJson(join(dir, 'package.json'))).workspaces).toEqual(['apps/*'])
+		expect((await fs.readJson(join(dir, 'package.json'))).workspaces).toEqual(['.', 'apps/*'])
 	})
 
 	it('keeps workspace globs the repo already declares', async () => {
@@ -196,6 +196,7 @@ describe('workspaces for bun', () => {
 			packageManager: 'bun',
 		})
 		expect((await fs.readJson(join(dir, 'package.json'))).workspaces).toEqual([
+			'.',
 			'packages/*',
 			'apps/*',
 		])

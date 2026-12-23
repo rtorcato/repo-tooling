@@ -12,6 +12,11 @@ import fs from '../../base/safe-fs.js'
  */
 export const WORKSPACE_FILE = 'pnpm-workspace.yaml'
 
+/** The file's contents for editing: a byte-order mark would hide the first key. */
+export async function readWorkspaceYaml(file: string): Promise<string> {
+	return (await fs.readFile(file, 'utf-8')).replace(/^\uFEFF/, '')
+}
+
 /**
  * pnpm's `minimumReleaseAge` cutoff holds back freshly published versions —
  * good against a typosquat or a hijacked account, but it also stalls every
@@ -177,12 +182,32 @@ export function missingPnpmSettings(
 		.map((s) => s.label)
 }
 
-/** Insert `item` directly under an existing `key:` line, keeping the rest untouched. */
+/** What follows `key:` on its own line, comment aside: non-empty for `key: {}`. */
+function inlineValue(yaml: string, key: string): string {
+	const line = yaml.split('\n').find((l) => l.startsWith(`${key}:`)) ?? ''
+	return line
+		.slice(key.length + 1)
+		.replace(/(^|\s)#.*/, '')
+		.trim()
+}
+
+/**
+ * Insert `item` directly under an existing `key:` line, keeping the rest
+ * untouched: the block's own indent and line endings are copied, since mixing
+ * two indents is invalid YAML. An inline `key: {…}` is returned unchanged, as
+ * an indented line under it would be invalid too.
+ */
 function insertUnder(yaml: string, key: string, item: string): string {
-	const lines = yaml.split('\n')
+	if (inlineValue(yaml, key)) return yaml
+	const eol = yaml.includes('\r\n') ? '\r\n' : '\n'
+	const lines = yaml.split(/\r?\n/)
 	const at = lines.findIndex((line) => line.startsWith(`${key}:`))
-	lines.splice(at + 1, 0, item)
-	return lines.join('\n')
+	const first = lines.slice(at + 1).find((l) => !/^\s*(#|$)/.test(l))
+	// Indented, or a flush-left list; anything else means the block is empty.
+	const indent = /^(\s+|(?=- ))/.exec(first ?? '')?.[1]
+	const items = item.split('\n')
+	lines.splice(at + 1, 0, ...(indent === undefined ? items : items.map((l) => indent + l.trim())))
+	return lines.join(eol)
 }
 
 /**
@@ -208,7 +233,7 @@ export function mergeAllowBuilds(yaml: string, builds: Record<string, boolean>):
 		.join('\n')
 	if (!entries) return yaml
 	if (section(yaml, 'allowBuilds')) return insertUnder(yaml, 'allowBuilds', entries)
-	return `${yaml.replace(/\n*$/, '\n')}\nallowBuilds:\n${entries}\n`
+	return appendBlock(yaml, `allowBuilds:\n${entries}\n`)
 }
 
 /** Merge every missing managed setting into `yaml` and return the new contents. */
@@ -217,16 +242,32 @@ export function upsertPnpmSettings(
 	needsEsbuild: boolean,
 	glob: string | null
 ): string {
-	let next = yaml
-	for (const setting of settingsFor(glob, yaml, needsEsbuild)) {
-		if (setting.satisfied(next)) continue
-		if (setting.item && section(next, setting.key)) {
-			next = insertUnder(next, setting.key, setting.item)
-		} else {
-			next = `${next.replace(/\n*$/, '\n')}\n${setting.block}`
-		}
-	}
-	return next
+	return settingsFor(glob, yaml, needsEsbuild).reduce(mergeSetting, yaml)
+}
+
+function mergeSetting(yaml: string, setting: Setting): string {
+	if (setting.satisfied(yaml)) return yaml
+	if (setting.item && section(yaml, setting.key))
+		return insertUnder(yaml, setting.key, setting.item)
+	return appendBlock(yaml, setting.block)
+}
+
+/** `block` as a new top-level key at the end, in the file's own line endings. */
+function appendBlock(yaml: string, block: string): string {
+	const eol = yaml.includes('\r\n') ? '\r\n' : '\n'
+	return `${yaml.replace(/(\r?\n)*$/, eol)}${eol}${block.replace(/\n/g, eol)}`
+}
+
+/**
+ * Just the esbuild build approval, for a fixer that adds esbuild and owns no
+ * other setting. Returns null when `allowBuilds` is written inline without a
+ * decision on esbuild, which this doesn't edit.
+ */
+export function approveEsbuild(yaml: string): string | null {
+	const inline = inlineValue(yaml, 'allowBuilds')
+	if (inline) return /\besbuild\b/.test(inline) ? yaml : null
+	const setting = allowBuildsSetting(yaml, true)
+	return setting ? mergeSetting(yaml, setting) : yaml
 }
 
 /**
@@ -239,7 +280,7 @@ export async function ensurePnpmSettings(
 	glob: string | null
 ): Promise<string | null> {
 	const file = path.join(targetDir, WORKSPACE_FILE)
-	const current = (await fs.pathExists(file)) ? await fs.readFile(file, 'utf-8') : ''
+	const current = (await fs.pathExists(file)) ? await readWorkspaceYaml(file) : ''
 	const next = upsertPnpmSettings(current, needsEsbuild, glob)
 	if (next === current) return null
 	await fs.writeFile(file, next.replace(/^\n+/, ''))

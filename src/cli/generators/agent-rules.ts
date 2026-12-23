@@ -106,7 +106,9 @@ export async function workspaceSymlinkDirs(targetDir: string): Promise<string[]>
 	)) {
 		// Belt and braces: the glob result is what actually gets written, so it is
 		// re-checked for containment even though the input globs were filtered.
-		if (isInside(targetDir, match)) found.push(match.split(path.sep).join('/'))
+		// A workspace listing `.` matches the root's own, which callers add themselves.
+		if (match !== 'node_modules' && isInside(targetDir, match))
+			found.push(match.split(path.sep).join('/'))
 	}
 	return found.sort()
 }
