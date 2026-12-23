@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { pinActions } from '../../base/action-pins.js'
-import { detectPackageManagerIn } from '../../base/package-manager.js'
+import { detectPackageManagerIn, packageManagerCommands } from '../../base/package-manager.js'
 import fs from '../../base/safe-fs.js'
 
 type Pkg = Record<string, unknown> | null
@@ -45,7 +45,7 @@ const BUN_DOCS_WORKFLOW = DOCS_WORKFLOW.replace(
 	`      - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: \${{ runner.os }}-bun-\${{ hashFiles('**/bun.lock') }}
+          key: \${{ runner.os }}-bun-\${{ hashFiles(${packageManagerCommands('bun').lockfileHash}) }}
           restore-keys: |
             \${{ runner.os }}-bun-
       - run: bun install --frozen-lockfile
