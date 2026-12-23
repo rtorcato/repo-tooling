@@ -132,6 +132,7 @@ describe('generateBuildConfigs', () => {
 
 		const config = await fs.readJson(join(dir, '.changeset/config.json'))
 		expect(config.access).toBe('public')
+		expect(config.format).toBe(false)
 		expect(config.baseBranch).toBe('main')
 		expect(await fs.pathExists(join(dir, 'release.config.mjs'))).toBe(false)
 	})
