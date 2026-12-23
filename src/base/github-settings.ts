@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url'
 import chalk from 'chalk'
 import fs from './safe-fs.js'
 import { workspaceGlobs } from '../cli/generators/agent-rules.js'
+import { parseWorkspacePackages } from '../cli/generators/misc.js'
 import type { GithubRules } from '../cli/utils/lockfile.js'
 import { RELEASE_JOB_GATE, RELEASE_WORKFLOW_HEADER } from './ci.js'
 import { packageManagerCommands } from './package-manager.js'
@@ -1526,15 +1527,40 @@ export interface WorkspacePackage {
 	pkg: Record<string, unknown>
 }
 
-/** Workspace packages (`pnpm-workspace.yaml` / `workspaces`) not marked `private: true`, sorted by dir. */
-export async function publicWorkspacePackages(dir: string): Promise<WorkspacePackage[]> {
-	const globs = await workspaceGlobs(dir)
-	const found: WorkspacePackage[] = []
+/** The `package.json` of every directory the globs match, `node_modules` aside. */
+async function workspaceManifests(dir: string, globs: string[]): Promise<string[]> {
+	const found: string[] = []
 	if (globs.length === 0) return found
 	for await (const match of glob(
-		globs.map((g) => `${g}/package.json`),
+		globs.map((g) => path.posix.join(g, 'package.json')),
 		{ cwd: dir, exclude: (p) => p.split(/[\\/]/).includes('node_modules') }
 	)) {
+		found.push(match)
+	}
+	return found
+}
+
+/** What the workspace's `!` globs match. `workspaceGlobs` leaves those globs out. */
+async function excludedManifests(dir: string): Promise<Set<string>> {
+	const yamlFile = path.join(dir, 'pnpm-workspace.yaml')
+	const yaml = (await fs.pathExists(yamlFile)) ? await fs.readFile(yamlFile, 'utf-8') : ''
+	const pkg = await fs.readJson(path.join(dir, 'package.json')).catch(() => null)
+	const field = Array.isArray(pkg?.workspaces) ? pkg.workspaces : pkg?.workspaces?.packages
+	const negated = [...parseWorkspacePackages(yaml), ...(Array.isArray(field) ? field : [])]
+		.filter((g): g is string => typeof g === 'string' && g.startsWith('!'))
+		.map((g) => g.slice(1))
+	return new Set(await workspaceManifests(dir, negated))
+}
+
+/**
+ * Workspace packages (`pnpm-workspace.yaml` / `workspaces`) not marked `private: true`
+ * and not excluded by a `!` glob, sorted by dir.
+ */
+export async function publicWorkspacePackages(dir: string): Promise<WorkspacePackage[]> {
+	const excluded = await excludedManifests(dir)
+	const found: WorkspacePackage[] = []
+	for (const match of await workspaceManifests(dir, await workspaceGlobs(dir))) {
+		if (excluded.has(match)) continue
 		const ws = await fs.readJson(path.join(dir, match)).catch(() => null)
 		if (ws && typeof ws === 'object' && !Array.isArray(ws) && ws.private !== true) {
 			found.push({ dir: path.dirname(match).split(path.sep).join('/'), pkg: ws })

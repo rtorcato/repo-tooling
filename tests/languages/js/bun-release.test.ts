@@ -275,6 +275,24 @@ describe('doctor and the fixers on a Bun repo (#1184)', () => {
 		expect(checks).not.toContain('bun publish specs')
 	})
 
+	it('`bun publish specs` and the guard skip the same negated workspaces (#1210)', async () => {
+		const spec = { version: '1.0.0', dependencies: { a: 'workspace:*' } }
+		const root = { private: true }
+		const dir = await changesetsRepo({ ...root, workspaces: ['packages/*', '!packages/fixture'] })
+		await fs.outputJson(join(dir, 'packages/fixture/package.json'), { name: 'fixture', ...spec })
+		const guard = () =>
+			spawnSync('bash', ['-c', UNRESOLVED_SPEC_GUARD], { cwd: dir, encoding: 'utf-8' }).status
+
+		expect(guard()).toBe(0)
+		expect((await checkBunPublishSpecs(dir, root)).status).toBe('optional-missing')
+
+		await fs.outputJson(join(dir, 'packages/lib/package.json'), { name: 'lib', ...spec })
+		expect(guard()).toBe(1)
+		const found = await checkBunPublishSpecs(dir, root)
+		expect(found.status).toBe('drift')
+		expect(found.detail).toBe('lib: dependencies.a is workspace:*')
+	})
+
 	it('`fix github-actions` writes the Bun release.yml, and doctor accepts it', async () => {
 		vi.spyOn(console, 'log').mockImplementation(() => {})
 		vi.spyOn(console, 'error').mockImplementation(() => {})
