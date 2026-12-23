@@ -164,7 +164,8 @@ async function ensureWorkspaceYaml(targetDir: string): Promise<string | null> {
 async function ensureWorkspacesField(targetDir: string): Promise<string | null> {
 	const pkgPath = path.join(targetDir, 'package.json')
 	if (!(await fs.pathExists(pkgPath))) return null
-	const source = await fs.readFile(pkgPath, 'utf-8')
+	// JSON.parse rejects a byte-order mark, which Windows editors like to add.
+	const source = (await fs.readFile(pkgPath, 'utf-8')).replace(/^\uFEFF/, '')
 	const pkg = JSON.parse(source) as Record<string, unknown>
 	const workspaces = listInWorkspacesField(pkg.workspaces, WORKSPACE_MEMBERS)
 	if (workspaces === pkg.workspaces) return null

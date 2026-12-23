@@ -259,8 +259,10 @@ function appendBlock(yaml: string, block: string): string {
 }
 
 /**
- * Just the esbuild build approval, for a fixer that adds esbuild and owns no
- * other setting. Returns null when `allowBuilds` is written inline without a
+ * The esbuild build approval, for a fixer that adds esbuild and owns no other
+ * setting. Any `onlyBuiltDependencies` entries are copied into `allowBuilds`
+ * with it, since writing `esbuild` alone would narrow the allowlist (#588).
+ * Returns null when `allowBuilds` is written inline without a
  * decision on esbuild, which this doesn't edit.
  */
 export function approveEsbuild(yaml: string): string | null {
