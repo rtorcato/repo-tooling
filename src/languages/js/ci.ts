@@ -880,8 +880,7 @@ ${RELEASE_JOB_GATE.map((l) => `    ${l}`).join('\n')}
           node-version-file: .nvmrc
           registry-url: 'https://registry.npmjs.org'
 
-      - name: 📦 ${pm.setupStep.name}
-        uses: ${pm.setupStep.uses}
+${releaseSetupStep(pm)}
 
       - name: 📦 Install dependencies
         run: ${pm.frozenInstall}
@@ -1011,6 +1010,22 @@ function runBlock(script: string): string {
 		.join('\n')
 }
 
+/**
+ * `setup-bun` caches the Bun binary unless told not to (#1211). A release job
+ * holds publish credentials, so it downloads Bun rather than restore an
+ * executable from the Actions cache. `pnpm/action-setup` gets no input.
+ */
+function releaseSetupStep(pm: PackageManagerCommands): string {
+	const noCache =
+		pm.name === 'bun'
+			? `
+        with:
+          no-cache: true`
+			: ''
+	return `      - name: 📦 ${pm.setupStep.name}
+        uses: ${pm.setupStep.uses}${noCache}`
+}
+
 const SPEC_GUARD_STEP = `      # npm publish ships workspace: and catalog: specs unresolved, so fail first.
       - name: 🔎 Check for unpublishable dependency specs
         run: |
@@ -1098,8 +1113,7 @@ function renderChangesetsRelease(config: ProjectConfig, opts: JobOptions): strin
         with:
           node-version-file: .nvmrc${publish ? "\n          registry-url: 'https://registry.npmjs.org'" : ''}
 
-      - name: 📦 ${pm.setupStep.name}
-        uses: ${pm.setupStep.uses}
+${releaseSetupStep(pm)}
 
       - name: 📦 Install dependencies
         run: ${pm.frozenInstall}${publish ? '' : ' --ignore-scripts'}
