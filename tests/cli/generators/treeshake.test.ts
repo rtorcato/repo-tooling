@@ -203,6 +203,15 @@ describe('generateTreeshakeCheck', () => {
 		expect(await generate(dir, 'bun')).not.toContain('package.json')
 	})
 
+	it('reads a Bun package.json that starts with a byte-order mark', async () => {
+		const dir = newTmpDir()
+		await fs.writeFile(join(dir, 'package.json'), '\uFEFF{ "name": "@my-org/my-lib" }\n')
+
+		expect(await generate(dir, 'bun')).toContain('package.json')
+		const pkg = await fs.readJson(join(dir, 'package.json'))
+		expect(pkg.workspaces).toEqual(['.', 'apps/*'])
+	})
+
 	it('bakes the workspace name + allowed subpath into entry.ts', async () => {
 		const dir = newTmpDir()
 		await generateTreeshakeCheck(dir, {
