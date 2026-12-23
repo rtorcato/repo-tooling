@@ -35,6 +35,8 @@ describe('Dependabot and Renovate for Bun (#1185)', () => {
 		const result = await checkDependabot(dir)
 		expect(result.status).toBe('ok')
 		expect(result.detail).toContain(NOTE)
+		// No Bun lockfile is read for alerts either (#1199).
+		expect(result.detail).toContain('alerts miss transitive dependencies: run `bun audit`')
 	})
 
 	it('an npm block in a Bun repo is drift, and fix dependabot replaces it', async () => {
