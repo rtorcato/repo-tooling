@@ -12,8 +12,9 @@ teams shipping Node-targeted libraries increasingly use Bun for the dev loop.
 repo-tooling ships a Bun-typed TypeScript preset and a `bunfig.toml` template so
 `bun test` / `bun run` work against the same source tree.
 
-Bun support is **opt-in and additive** — it doesn't change your package manager,
-build, or release setup. Most consumers still target Node-compatible libraries
+Runtime support is **opt-in and additive** — it doesn't change your package manager,
+build, or release setup. To install with Bun too, see
+[Bun as package manager](../guides/bun-package-manager.md). Most consumers still target Node-compatible libraries
 and just want Bun's fast dev loop.
 
 ## Usage

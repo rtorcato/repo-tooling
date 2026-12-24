@@ -31,9 +31,9 @@ Most tooling libraries give you one piece — just TypeScript configs, or just a
 > still usable through `rules.exceptions`, with no guarantees. See the
 > [supported stack](https://docs.torcato.dev/repo-tooling/docs/guides/supported-stack/).
 
-> **Package manager: pnpm, by design.** Every generator scaffolds pnpm
-> workflows, workspace files, and scripts. repo-tooling targets pnpm only for
-> now — npm, yarn, and Bun aren't generated.
+> **Package manager: pnpm by default, Bun opt-in** (`--package-manager bun`).
+> Bun has [limits](https://docs.torcato.dev/repo-tooling/docs/guides/bun-package-manager/)
+> and is outside the supported stack. npm and Yarn aren't generated.
 
 ## Install the AI skills
 

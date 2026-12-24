@@ -32,6 +32,7 @@ const sidebars: SidebarsConfig = {
 				'guides/ai-setup',
 				'guides/ai-issue-loop',
 				'guides/library-style',
+				'guides/bun-package-manager',
 				'guides/swift',
 				'guides/vite-plus',
 				'guides/dependabot-strategy',

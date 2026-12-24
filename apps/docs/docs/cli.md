@@ -36,6 +36,7 @@ automatically.
 | `--preset <name>` | Skip the prompts and use the defaults for a project type. |
 | `-y, --yes` | With `--preset` in a terminal, skip the file-list review and write everything. |
 | `--config <path>` | Skip the prompts and read a `ProjectConfig` or `.repo-tooling.json` lockfile from `<path>`. |
+| `--package-manager <pnpm\|bun>` | Package manager for the scaffold (default `pnpm`). See [Bun as package manager](./guides/bun-package-manager.md). |
 | `--no-ai-setup` | Skip the AI agent files (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `.cursor/`, Copilot, `.mcp.json.example`). |
 | `--dry-run` | Print the resolved config and file list, write nothing (the target directory is not created either). |
 | `--config-schema` | Print the JSON Schema for `ProjectConfig` and exit. |
