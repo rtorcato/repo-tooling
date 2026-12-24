@@ -305,12 +305,22 @@ export const BASE_FIXERS: Fixer[] = [
 			const ci = (await fs.pathExists(file)) ? await fs.readFile(file, 'utf-8') : ''
 			const jobs = jobsOnDefaultToken(ci)
 			if (jobs.length === 0) return { filesWritten: [] }
+			const usesToken = (yaml: string) => /\bGITHUB_TOKEN\b|\bgithub\.token\b/.test(yaml)
+			const uncommented = (yaml: string) => yaml.replace(/^\s*#.*$/gm, '')
+			// A workflow-level `env:` hands the token to every job without any of them
+			// naming it, so which ones write with it can't be told (#1133).
+			const env = /^env:.*(?:\r?\n(?:[ \t#].*)?)*/m.exec(ci)?.[0] ?? ''
+			if (usesToken(uncommented(env))) {
+				throw new FixerAbort(
+					'ci-permissions-writer',
+					'refusing to make ci.yml read-only — its workflow-level `env:` passes the token to every job',
+					'move the token into the jobs that use it, give each job that writes its own `permissions:`, then re-run'
+				)
+			}
 			// A read-only token would break a job that writes with the inherited one.
 			const writers = jobs.filter(([, body]) => {
-				const code = body.replace(/^\s*#.*$/gm, '')
-				return (
-					releases(code) || GIT_PUSH.test(code) || /\bGITHUB_TOKEN\b|\bgithub\.token\b/.test(code)
-				)
+				const code = uncommented(body)
+				return releases(code) || GIT_PUSH.test(code) || usesToken(code)
 			})
 			if (writers.length > 0) {
 				throw new FixerAbort(
