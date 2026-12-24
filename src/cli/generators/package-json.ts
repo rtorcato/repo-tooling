@@ -45,6 +45,16 @@ export async function generatePackageJson(config: ProjectConfig, targetDir: stri
 		['commitizen', 'jsdom', 'vite', 'vite-plus'].some((name) => name in devDependencies)
 	const nodeRange = needsToolingNode ? TOOLING_NODE : config.vitePlus && VITE_PLUS_NODE
 
+	// The project's own Vite range wins over ours, and plugin-react 6 peers on Vite
+	// 8 alone, so `npm install` would fail beside an older one. 5 takes 4.2 to 8.
+	const ownVite: string | undefined =
+		(existingPackageJson as any)?.devDependencies?.vite ??
+		(existingPackageJson as any)?.dependencies?.vite
+	const ownViteMajor = Number(/^[\s^~>=v]*(\d+)/.exec(ownVite ?? '')?.[1])
+	if (devDependencies['@vitejs/plugin-react'] && ownVite && !(ownViteMajor >= 8)) {
+		devDependencies['@vitejs/plugin-react'] = '^5.0.0'
+	}
+
 	const generatedScripts = getScripts(config, { includeTreeshake })
 	const existingScripts: Record<string, string> = (existingPackageJson as any)?.scripts ?? {}
 

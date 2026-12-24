@@ -81,6 +81,23 @@ describe('generatePackageJson', () => {
 		expect((await fs.readJson(join(dir, 'package.json'))).engines?.node).toBe(expected)
 	})
 
+	// plugin-react 6 peers on Vite 8 alone; an existing range is never overwritten.
+	it.each([
+		[{ devDependencies: { vite: '^7.0.0' } }, '^5.0.0'],
+		[{ devDependencies: { vite: '^7' } }, '^5.0.0'],
+		[{ dependencies: { vite: '~6.4.1' } }, '^5.0.0'],
+		[{ devDependencies: { vite: '<8' } }, '^5.0.0'],
+		[{ devDependencies: { vite: 'catalog:' } }, '^5.0.0'],
+		[{ devDependencies: { vite: '^8.1.0' } }, '^6.0.0'],
+		[{}, '^6.0.0'],
+	])('picks a plugin-react that fits %o: %s', async (existing, expected) => {
+		const dir = newTmpDir()
+		await fs.writeJson(join(dir, 'package.json'), existing)
+		await generatePackageJson(baseConfig({ projectType: 'react-app', bundler: 'vite' }), dir)
+		const pkg = await fs.readJson(join(dir, 'package.json'))
+		expect(pkg.devDependencies['@vitejs/plugin-react']).toBe(expected)
+	})
+
 	it('keeps an engines.node the project already declares', async () => {
 		const dir = newTmpDir()
 		await fs.writeJson(join(dir, 'package.json'), { engines: { node: '>=24' } })
