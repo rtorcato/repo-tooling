@@ -81,6 +81,36 @@ describe('CI token permissions (#1123)', () => {
 		expect(await read()).toBe(custom(body))
 	})
 
+	const token = '${{ github.token }}'
+	const withTop = (block: string) =>
+		custom('    steps:\n      - run: gh pr comment').replace(/^jobs:/m, () => `${block}\n\njobs:`)
+
+	it.each([
+		`env:\n  GH_TOKEN: ${token}`,
+		'env:\n  FOO: bar\n\n# why\n  TOKEN: ${{ secrets.GITHUB_TOKEN }}',
+		`env: { GH_TOKEN: '${token}' }`,
+		`env:\r\n  GH_TOKEN: ${token}`,
+	])('refuses when the workflow-level env passes the token (#1133): %j', async (block) => {
+		await write(withTop(block))
+		await expect(fix()).rejects.toThrow(/workflow-level `env:`/)
+		expect(await read()).toBe(withTop(block))
+	})
+
+	it('sees a workflow-level env written below `jobs:`', async () => {
+		const mine = `${custom('    steps:\n      - run: gh pr comment')}env:\n  GH_TOKEN: ${token}\n`
+		await write(mine)
+		await expect(fix()).rejects.toThrow(/workflow-level `env:`/)
+	})
+
+	it.each([
+		'env:\n  NODE_ENV: test',
+		`env:\n  # GH_TOKEN: ${token}\n  NODE_ENV: test`,
+		'env:\n  GH_TOKEN: ${{ secrets.OWN_PAT }}',
+	])('adds the block beside a workflow-level env without the token: %j', async (block) => {
+		await write(withTop(block))
+		expect((await fix()).filesWritten).toHaveLength(1)
+	})
+
 	it('leaves a writing job that has its own permissions to it', async () => {
 		await write(
 			custom('    permissions:\n      contents: write\n    steps:\n      - run: git push')
