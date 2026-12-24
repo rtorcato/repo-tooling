@@ -1,6 +1,6 @@
 import fs from 'fs-extra'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import packageJson from '../../../package.json' with { type: 'json' }
 import { PRESET_NAMES, buildPresetConfig } from '../../../src/cli/commands/setup-presets.js'
 import {
@@ -208,6 +208,31 @@ describe('generatePackageJson', () => {
 		expect(pkg.exports['.'].require).toBe('./dist/index.cjs')
 		expect(pkg.files).toContain('dist')
 		expect(pkg.publishConfig.access).toBe('public')
+	})
+
+	// #1221: setup writes only "." — dropping a public entry point must be loud.
+	it.each([
+		['warns, naming each subpath export it removes', true],
+		['stays quiet when "." is the only export', false],
+	])('%s', async (_, hasSubpaths) => {
+		const dir = newTmpDir()
+		await fs.writeJson(join(dir, 'package.json'), {
+			name: 'demo',
+			exports: {
+				'.': './dist/index.js',
+				...(hasSubpaths && { './a': './dist/a.js', './b': './dist/b.js' }),
+			},
+		})
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+		try {
+			await generatePackageJson(baseConfig(), dir)
+
+			const output = warn.mock.calls.flat().join('\n')
+			if (hasSubpaths) expect(output).toContain('"./a", "./b"')
+			else expect(output).not.toContain('Removed from "exports"')
+		} finally {
+			warn.mockRestore()
+		}
 	})
 
 	it('installs release deps and does NOT write build approvals to package.json', async () => {
