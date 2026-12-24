@@ -262,6 +262,19 @@ describe('the verify script', () => {
 			'bun run typecheck && bun run check && bunx --no-install vitest run && bun run build && bun run publint'
 		)
 	})
+
+	it('keeps attw, after the build it lints, when the package has the script', () => {
+		const scripts = { typecheck: 'tsc', build: 'tsup', attw: 'attw --pack' }
+		expect(composeVerifyScriptFromPkg({ scripts })).toBe(
+			'pnpm typecheck && pnpm build && pnpm attw'
+		)
+		expect(
+			composeVerifyScriptFromPkg({ scripts: { ...scripts, publint: 'publint --strict' } })
+		).toBe('pnpm typecheck && pnpm build && pnpm publint && pnpm attw')
+		expect(composeVerifyScriptFromPkg({ scripts, devDependencies: { 'vite-plus': '^1' } })).toBe(
+			'pnpm exec vp test run && pnpm build && pnpm attw'
+		)
+	})
 })
 
 describe('forPackageManager', () => {

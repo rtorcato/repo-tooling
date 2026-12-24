@@ -409,9 +409,12 @@ export function composeVerifyScriptFromPkg(
 	if (deps['vite-plus']) {
 		if (scripts.check) cmds.push(pm.script('check'))
 		cmds.push(pm.exec('vp test run'))
-		if (scripts.build && (deps.publint || scripts.publint))
-			cmds.push(pm.script('build'), pm.script('publint'))
-		return cmds.length >= 2 ? cmds.join(' && ') : null
+		const publint = deps.publint || scripts.publint
+		if (scripts.build && (publint || scripts.attw)) cmds.push(pm.script('build'))
+		if (scripts.build && publint) cmds.push(pm.script('publint'))
+		if (cmds.length < 2) return null
+		if (scripts.attw) cmds.push(pm.script('attw'))
+		return cmds.join(' && ')
 	}
 	if (scripts.typecheck || deps.typescript) cmds.push(pm.script('typecheck'))
 	if (scripts.check) cmds.push(pm.script('check'))
@@ -423,11 +426,14 @@ export function composeVerifyScriptFromPkg(
 	// one. Its `test` script is still the thing verify should call (#364).
 	else if (scripts.test) cmds.push(pm.script('test'))
 	if (opts.includeTreeshake) cmds.push(pm.script('treeshake'))
-	if (deps.publint || scripts.publint) {
-		if (scripts.build) cmds.push(pm.script('build')) // publint needs dist/ (#821)
-		cmds.push(pm.script('publint'))
-	}
-	return cmds.length >= 2 ? cmds.join(' && ') : null
+	const publint = deps.publint || scripts.publint
+	// publint and attw both lint the packed tarball, which needs dist/ (#821)
+	if (scripts.build && (publint || scripts.attw)) cmds.push(pm.script('build'))
+	if (publint) cmds.push(pm.script('publint'))
+	// As in composeVerifyScript: attw never justifies a chain on its own (#1220).
+	if (cmds.length < 2) return null
+	if (scripts.attw) cmds.push(pm.script('attw'))
+	return cmds.join(' && ')
 }
 
 /**
