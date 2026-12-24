@@ -60,7 +60,7 @@ export function getFixers(): Fixer[] {
 }
 
 async function ownOutputsPresent(targetDir: string, fixer: Fixer): Promise<boolean> {
-	for (const out of fixer.outputs) {
+	for (const out of fixer.probeOutputs ?? fixer.outputs) {
 		// Outputs that reference a package.json field (e.g. "package.json (scripts.verify)")
 		// can't be cheaply file-checked here; treat as present so we don't accidentally
 		// re-run safe-merge fixers on every targeted invocation.
