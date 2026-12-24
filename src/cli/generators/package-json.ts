@@ -70,6 +70,7 @@ export async function generatePackageJson(config: ProjectConfig, targetDir: stri
 	// format: ['cjs','esm']: ESM → index.js, CJS → index.cjs, types →
 	// index.d.ts (ESM) / index.d.cts (CJS).
 	if (config.projectType === 'library') {
+		warnDroppedSubpaths((existingPackageJson as any)?.exports)
 		packageJson.main = './dist/index.cjs'
 		packageJson.module = './dist/index.js'
 		packageJson.types = './dist/index.d.ts'
@@ -103,6 +104,22 @@ export async function generatePackageJson(config: ProjectConfig, targetDir: stri
 	// (see ensureBuildApprovals in build.ts).
 
 	await fs.writeJson(packageJsonPath, packageJson, { spaces: 2 })
+}
+
+/**
+ * The library contract above has `.` only, so any subpath the package already
+ * exported goes with it, and the next publish removes a public entry point
+ * (#1221). They are not carried over: the bundler config setup writes builds
+ * `src/index.ts` alone, so they could name files nothing emits (#570).
+ */
+function warnDroppedSubpaths(exports: unknown) {
+	const dropped = Object.keys(exports ?? {}).filter((key) => key.startsWith('./'))
+	if (dropped.length === 0) return
+	console.warn(
+		chalk.yellow(
+			`⚠️  Removed from "exports": ${dropped.map((key) => `"${key}"`).join(', ')} — setup writes only ".". Publishing now would drop them: add them back, and add their source files to your build's entry points.`
+		)
+	)
 }
 
 /**
