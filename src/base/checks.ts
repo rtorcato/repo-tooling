@@ -927,6 +927,8 @@ export interface GitHooksProfile {
 	install: { present: boolean; label: string } | null
 	/** The gate a pre-push hook must run — and what the check greps for. */
 	verifyCommand: string
+	/** Another spelling of the gate that the check also passes. */
+	alsoAccepts?: string
 	/** `fix` target that scaffolds/aligns the hooks. */
 	fixTarget: string
 }
@@ -1002,8 +1004,11 @@ export async function checkPrePushHook(dir: string, p: GitHooksProfile): Promise
 		}
 	}
 	const contents = await fs.readFile(hookPath, 'utf-8')
-	if (hookHasUncommented(contents, commandMatcher(p.verifyCommand))) {
-		return { check, status: 'ok', detail: `${p.dir}/pre-push runs \`${p.verifyCommand}\`` }
+	const runs = [p.verifyCommand, p.alsoAccepts].find(
+		(command) => command && hookHasUncommented(contents, commandMatcher(command))
+	)
+	if (runs) {
+		return { check, status: 'ok', detail: `${p.dir}/pre-push runs \`${runs}\`` }
 	}
 	return {
 		check,

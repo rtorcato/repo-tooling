@@ -837,7 +837,7 @@ async function runChecks(
 
 	results.push(
 		...(await runBaseChecks(targetDir, lock, {
-			hooks: jsGitHooksProfile(pkg),
+			hooks: jsGitHooksProfile(pkg, (await detectPackageManager(targetDir, pkg)) ?? 'pnpm'),
 			badges: {
 				audience: jsBadgeAudience(pkg),
 				fixTarget: 'badges',

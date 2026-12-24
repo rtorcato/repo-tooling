@@ -968,6 +968,20 @@ describe('doctor extended checks', () => {
 		expect(results.find((r) => r.check === 'Pre-push hook')?.status).toBe('ok')
 	})
 
+	it.each([
+		['bun run verify', 'ok', '.husky/pre-push runs `bun run verify`'],
+		['pnpm verify', 'ok', '.husky/pre-push runs `pnpm verify`'],
+		['bun test', 'drift', '.husky/pre-push exists but does not run `bun run verify`'],
+	])('judges a Bun pre-push hook running `%s` as %s', async (hook, status, detail) => {
+		const dir = newTmpDir()
+		await seedPackageJson(dir)
+		await fs.writeFile(join(dir, 'bun.lock'), '')
+		await fs.ensureDir(join(dir, '.husky'))
+		await fs.writeFile(join(dir, '.husky', 'pre-push'), `${hook}\n`)
+		const results = await runDoctor(dir)
+		expect(results.find((r) => r.check === 'Pre-push hook')).toMatchObject({ status, detail })
+	})
+
 	it('reports pre-push hook drift when the hook does not call pnpm verify', async () => {
 		const dir = newTmpDir()
 		await fs.writeJson(join(dir, 'package.json'), {
