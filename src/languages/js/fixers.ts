@@ -1036,6 +1036,7 @@ export const FIXERS: Fixer[] = [
 			'pnpm-workspace.yaml',
 			'package.json',
 		],
+		probeOutputs: ['apps/treeshake-check/check.mjs'],
 		riskLevel: 'safe-add',
 		canFixDrift: false,
 		async run({ targetDir, pkg }) {

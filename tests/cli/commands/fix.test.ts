@@ -1143,6 +1143,17 @@ describe('fix targeted', () => {
 		expect(entry).toContain("'@my-org/my-lib/clipboard'")
 	})
 
+	it('fix treeshake-check scaffolds without sideEffects: false', async () => {
+		const dir = newTmpDir()
+		await fs.writeJson(join(dir, 'package.json'), {
+			name: '@my-org/my-lib',
+			exports: { './a': './dist/a.js', './b': './dist/b.js' },
+		})
+		await fs.writeFile(join(dir, 'pnpm-workspace.yaml'), "packages:\n  - '.'\n")
+		await fixCommand('treeshake-check', { directory: dir, yes: true })
+		expect(await fs.pathExists(join(dir, 'apps', 'treeshake-check', 'check.mjs'))).toBe(true)
+	})
+
 	it('fix treeshake-check lists the workspace in package.json for a Bun repo', async () => {
 		const dir = newTmpDir()
 		await fs.writeJson(join(dir, 'package.json'), {

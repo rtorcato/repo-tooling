@@ -83,6 +83,12 @@ export interface Fixer {
 	appliesTo: string[]
 	outputs: string[]
 	/**
+	 * Files only this fixer writes, when `outputs` also lists files that exist
+	 * for other reasons (`package.json`). A targeted fix runs when none exist,
+	 * even if the check is `ok` (#1219). Defaults to `outputs`.
+	 */
+	probeOutputs?: string[]
+	/**
 	 * - destructive (default): overwrites the target file
 	 * - safe-merge: modifies an existing file without replacing user values
 	 * - safe-add: only writes when the target file doesn't yet exist
