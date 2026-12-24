@@ -825,6 +825,59 @@ describe('setup --config', () => {
 
 // The interactive path (#284). `prompt` is called once for the language, then
 // once for the JS question list — queue an answer per call.
+// #1214: setup writes only `.` to `exports`, so it never creates the check app.
+// A `treeshake` script with no package to filter exits 0 having checked nothing.
+describe('setup with treeshakeCheck', () => {
+	const config = {
+		...buildPresetConfig('library', 'demo'),
+		treeshakeCheck: true,
+		aiSetup: false,
+		securityAutomation: false,
+	}
+
+	async function runSetup(dir: string) {
+		const configPath = join(dir, 'setup.json')
+		await fs.writeJson(configPath, config)
+		const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+		try {
+			await setupProject({ directory: dir, config: configPath, skipInstall: true })
+			return log.mock.calls.flat().join('\n')
+		} finally {
+			log.mockRestore()
+		}
+	}
+
+	it('adds no treeshake script without a check app, and says so', async () => {
+		const dir = newTmpDir()
+		await fs.writeJson(join(dir, 'package.json'), {
+			name: 'demo',
+			exports: { './a': './dist/a.js', './b': './dist/b.js' },
+		})
+
+		const output = await runSetup(dir)
+
+		const { scripts } = await fs.readJson(join(dir, 'package.json'))
+		expect(scripts.treeshake).toBeUndefined()
+		expect(scripts.pretreeshake).toBeUndefined()
+		expect(scripts.verify).not.toContain('treeshake')
+		expect(await fs.pathExists(join(dir, 'apps'))).toBe(false)
+		expect(output).toContain('Tree-shake check not added')
+		expect(computeFileList(config)).not.toContain('apps/treeshake-check/check.mjs')
+	})
+
+	it('wires the script for a check app that is already there', async () => {
+		const dir = newTmpDir()
+		await fs.outputFile(join(dir, 'apps', 'treeshake-check', 'check.mjs'), '// stub\n')
+
+		const output = await runSetup(dir)
+
+		const { scripts } = await fs.readJson(join(dir, 'package.json'))
+		expect(scripts.treeshake).toBe('pnpm --filter=*treeshake-check run check')
+		expect(scripts.verify).toContain('pnpm treeshake')
+		expect(output).not.toContain('Tree-shake check not added')
+	})
+})
+
 describe('setup language prompt', () => {
 	function mockPrompt(...answers: Array<Record<string, unknown>>) {
 		const spy = vi.spyOn(inquirer, 'prompt')

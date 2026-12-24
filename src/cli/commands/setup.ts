@@ -442,6 +442,19 @@ export async function setupProject(options: SetupOptions) {
 
 		const generated = await generateConfigs(config, targetDir, { skipInstall: options.skipInstall })
 		await writeLockfile(targetDir, config)
+		if (
+			config.treeshakeCheck &&
+			config.projectType === 'library' &&
+			!nativeToolchain(config) &&
+			!(await fs.pathExists(path.join(targetDir, 'apps', 'treeshake-check', 'check.mjs')))
+		) {
+			console.log(
+				chalk.yellow(
+					'\n⚠️  Tree-shake check not added: it needs two or more subpath exports, and setup writes only ".". ' +
+						'Add them to "exports" with "sideEffects": false, then run `npx @rtorcato/repo-tooling fix treeshake-check` and `fix verify`.'
+				)
+			)
+		}
 		if (config.language === 'python' && generated && 'devToolsAdded' in generated) {
 			if (generated.devToolsAdded.length > 0) {
 				console.log(
