@@ -253,4 +253,24 @@ describe('generateTreeshakeCheck', () => {
 		expect(pkg.devDependencies.esbuild).toBeDefined()
 		expect(pkg.private).toBe(true)
 	})
+
+	it('keeps app files that already exist and writes only the missing ones (#1226)', async () => {
+		const dir = newTmpDir()
+		const app = join(dir, 'apps', 'treeshake-check')
+		await fs.outputFile(join(app, 'package.json'), '{ "name": "mine" }\n')
+		await fs.outputFile(join(app, 'src', 'entry.ts'), '// mine\n')
+
+		const written = await generateTreeshakeCheck(dir, {
+			workspaceName: '@my-org/my-lib',
+			allowedSubpath: 'clipboard',
+			forbiddenSubpaths: ['geolocation'],
+		})
+
+		expect(await fs.readFile(join(app, 'package.json'), 'utf-8')).toBe('{ "name": "mine" }\n')
+		expect(await fs.readFile(join(app, 'src', 'entry.ts'), 'utf-8')).toBe('// mine\n')
+		expect(await fs.pathExists(join(app, 'check.mjs'))).toBe(true)
+		expect(written).toContain(join('apps', 'treeshake-check', 'check.mjs'))
+		expect(written).not.toContain(join('apps', 'treeshake-check', 'package.json'))
+		expect(written).not.toContain(join('apps', 'treeshake-check', 'src', 'entry.ts'))
+	})
 })

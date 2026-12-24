@@ -1069,11 +1069,14 @@ export const FIXERS: Fixer[] = [
 				forbiddenSubpaths,
 				packageManager: (await detectPackageManager(targetDir, pkg)) ?? undefined,
 			})
-			console.error(
-				chalk.dim(
-					`   Wired '${allowedSubpath}' as allowed; forbidden = [${forbiddenSubpaths.join(', ')}]. Edit apps/treeshake-check/check.mjs to tune.`
+			// A kept check.mjs has its own forbidden list, so only report one we wrote.
+			if (written.includes(path.join('apps', 'treeshake-check', 'check.mjs'))) {
+				console.error(
+					chalk.dim(
+						`   Wired '${allowedSubpath}' as allowed; forbidden = [${forbiddenSubpaths.join(', ')}]. Edit apps/treeshake-check/check.mjs to tune.`
+					)
 				)
-			)
+			}
 			return { filesWritten: written }
 		},
 	},

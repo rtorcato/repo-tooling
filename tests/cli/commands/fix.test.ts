@@ -1170,6 +1170,20 @@ describe('fix targeted', () => {
 		}
 	)
 
+	it('treeshake-check fixer does not report a forbidden list when it kept check.mjs', async () => {
+		const dir = newTmpDir()
+		const pkg = { name: '@my-org/my-lib', exports: { './a': './a.js', './b': './b.js' } }
+		await fs.outputFile(join(dir, 'apps', 'treeshake-check', 'check.mjs'), '// mine\n')
+		const error = vi.spyOn(console, 'error')
+		// Called directly: `fixCommand` stops at "already configured" once check.mjs exists.
+		const fixer = getFixers().find((f) => f.target === 'treeshake-check')
+		await fixer?.run({ targetDir: dir, pkg } as unknown as Parameters<typeof fixer.run>[0])
+		const output = error.mock.calls.flat().join('\n')
+		error.mockRestore()
+		expect(output).toContain('Kept existing')
+		expect(output).not.toContain('Wired')
+	})
+
 	it('fix treeshake-check lists the workspace in package.json for a Bun repo', async () => {
 		const dir = newTmpDir()
 		await fs.writeJson(join(dir, 'package.json'), {
