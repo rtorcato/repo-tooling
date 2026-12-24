@@ -1,5 +1,71 @@
 # @rtorcato/repo-tooling
 
+## 6.11.0
+
+### Minor Changes
+
+- 6ca99a5: A Bun repo now gets a Bun `ci.yml` (#1183), step 4 of the Bun plan (#1179): `oven-sh/setup-bun` pinned to a commit, a cache of `~/.bun/install/cache` and `node_modules` keyed on `bun.lock`, `bun install --frozen-lockfile`, and `bun run` / `bunx` commands. `setup`, `fix github-actions` and `doctor` all use it, as do the typedoc docs workflow and the install step `fix github-actions` writes when it moves a release job out of `ci.yml`. A Bun repo always gets the inline pipeline, not the pnpm reusable workflow. The release workflow still uses pnpm until the next step. pnpm output is unchanged.
+- 872da8e: A Bun repo's `dependabot.yml` now uses the `bun` ecosystem (#1185), step 6 of the Bun plan (#1179), from `setup` and `fix dependabot` alike. Doctor reports an `npm` block in a Bun repo as drift, and notes that Dependabot opens no security-update PRs for bun, only version updates. `renovate.json` matches the `bun` manager too. pnpm output is unchanged.
+- 6c25529: A Bun repo now gets the install policy pnpm repos get from `pnpm-workspace.yaml` (#1182), step 3 of the Bun plan (#1179). `setup --package-manager bun` merges `linker = "isolated"`, `minimumReleaseAge` and a `minimumReleaseAgeExcludes` list of the repo's own scoped packages into the one `bunfig.toml`, and adds `esbuild` to `package.json#trustedDependencies` for bundlers built on it. `doctor` reports `bun settings`, `bun build approvals` and the `bun@` pin, and `fix bun-install` merges what is missing without overwriting a value or dropping a `trustedDependencies` entry. The checks only appear for a Bun repo; pnpm output is unchanged.
+- becfa3a: `setup --package-manager bun` now writes a Bun scaffold (#1181), step 2 of the Bun plan (#1179). It installs with `bun install` and formats through `bunx`, checks `bun --version` first (no `corepack enable` hint, since Corepack can't install Bun), and pins `package.json#packageManager` to `bun@x.y.z`. The generated scripts (`verify`, `treeshake`), the pre-push hook, README, CONTRIBUTING, PR template, `.gitignore` and next-step messages name Bun commands, and workspaces go in `package.json#workspaces` instead of `pnpm-workspace.yaml`. `fix` follows the repo's package manager for its scripts and reminders, and the Biome and ESLint presets also ignore `bun.lock`. The generated `.github/` workflows and Dependabot config still use pnpm until the later steps of the plan, so a real Bun scaffold is not complete yet. pnpm output is unchanged.
+- 34b69a0: Bun repos get their own release workflows (#1184).
+  
+  - Changesets and semantic-release workflows for a Bun repo install with Bun and publish with the npm CLI, so OIDC trusted publishing and provenance keep working. `bun publish` is never used.
+  - The Changesets version step refreshes `bun.lock` after the bump.
+  - Publishing fails if a public package has a `workspace:` or `catalog:` spec in `dependencies`, `peerDependencies` or `optionalDependencies`. `doctor` reports the same thing as `bun publish specs`.
+  - `fix github-actions`, `doctor` and `fix changesets-migrate` now render the Bun release workflow for a Bun repo.
+  
+  pnpm repos get the same output as before.
+- 29a8192: `setup` takes a `packageManager` setting, `pnpm` or `bun` (#1180), the first step of the Bun plan (#1179). It is an optional field in `ProjectConfig` and its JSON Schema, a wizard question, and `setup --package-manager <pnpm|bun>`; a missing field still means pnpm. It is separate from the `bun` runtime flag. `doctor` and `fix` now ask `detectPackageManager`, which reads `.repo-tooling.json`, then `package.json#packageManager`, then `pnpm-lock.yaml` or `bun.lock`. `setup` refuses Bun with Vite+, Turborepo, Nx or a `.gitlab-ci.yml`. Nothing generates Bun files yet: `--package-manager bun` only works with `--dry-run` until the scaffold lands, and pnpm output is unchanged.
+
+### Patch Changes
+
+- 28b91ce: The generated agent rules no longer say Dependabot PRs auto-merge in every repo: auto-merge applies only where `dependabot-automerge.yml` exists and `rules.dependabot.onPr` is not `"label"`. Run `repo-tooling fix ai` to refresh an existing block.
+- 08cb7fc: `doctor`'s Dependabot note for Bun repos now says that security alerts are incomplete too: GitHub reads no Bun lockfile, so a vulnerable transitive dependency can raise no alert. Run `bun audit` to check.
+- 0ee379b: The Bun `ci.yml` and `docs.yml` now key the dependency cache on `bun.lock` and `bun.lockb`. A repo with only the binary lockfile (Bun < 1.2) got a key that never changed, so its cache was never refreshed.
+- 32b3b5d: `doctor` no longer reports pre-push drift on a Bun repo whose hook runs `bun run verify`.
+- c0058bd: The generated Bun release workflows set `no-cache: true` on every `setup-bun` step, so a job that holds release credentials never restores the Bun binary from the Actions cache (#1211). pnpm workflows are unchanged.
+- a2ab1ca: Harden what a Bun repo gets:
+  
+  - The generated `docs.yml` restores only Bun's download cache, not `node_modules`, since that job can write to the repo.
+  - Generated commands use `bunx --no-install`, so a missing tool fails instead of being downloaded.
+  - `fix github-actions` and `fix typedoc` pin `packageManager` to `bun@x.y.z` when it isn't set, so `setup-bun` doesn't float to the latest release.
+  
+  `fix` never replaces an existing `docs.yml`: in a Bun repo that has one, remove the `node_modules` line from its cache step by hand.
+  
+  pnpm output is unchanged.
+- 8ffed23: The Bun install policy now writes a workspace package into `bunfig.toml`'s `minimumReleaseAgeExcludes` only when its whole name is a valid scoped npm name (#1191). Before, only the `@scope/` prefix was checked, so a name with a `"`, a backslash or a newline in it produced a malformed or altered `bunfig.toml`. Such a name is now skipped.
+- a53f68a: `fix cargo-deny` now prints a hint when `Cargo.toml` has no `license` or `license-file`, since `cargo deny` fails such a crate as unlicensed. It still never edits `Cargo.toml`. The Rust reference page explains the two ways out.
+- 5d0ede6: The shipped `.changeset/config.json` now sets `"format": false`, so `changeset version` no longer runs Biome on `CHANGELOG.md` and fails (#1207). A config you already have is not rewritten: add `"format": false` to it yourself.
+- 577dd04: The generated JS `ci.yml` and the reusable `js-ci.yml` no longer restore `node_modules` through `restore-keys`, and use a new cache key. Installing over another lockfile's `node_modules` could skip a new pnpm patch (#1235). A lockfile change now installs from an empty cache.
+- 256bf6e: The generated CI workflow now groups its concurrency by pull request number instead of `github.ref`. A label change on an already merged PR runs with `github.ref` set to the default branch and used to cancel the push run on `main` (#1109).
+- 1f951bc: `fix ci-permissions` now refuses to make `ci.yml` read-only when a job pushes with git options between `git` and `push` (`git -C site push`, `git -c user.name=x push`), and `cli.md` lists the `ci-permissions` target in "Available targets" (#1145).
+- f616353: `fix ci-permissions` now refuses to make `ci.yml` read-only when the workflow-level `env:` passes the token (`GH_TOKEN: ${{ github.token }}`), since any job may be writing with it (#1133).
+- db525a1: The generated `codeql.yml` now pins CodeQL Action v4.39.7. v3 is deprecated and runs on Node 20. `fix` doesn't bump an existing workflow: move its `init`, `analyze` and `autobuild` pins by hand, or let Dependabot do it.
+- 2b4d65d: CodeQL now scans both languages of a `package.json` beside a `go.mod` or `Cargo.toml` (#1142). `fix codeql` writes both into the matrix, and `doctor` reports a workflow that names its languages but leaves one out as drift. `fix codeql` adds the missing language to an existing workflow's `language: [...]` matrix and keeps the languages and steps already there.
+- b0c323b: The generated `codeql.yml` now skips on a private repo, where the results upload is rejected without code scanning, and runs once the repo is public. A private repo that has code scanning opts back in by setting the `CODEQL_ENABLED` repository variable to `true`.
+- 6085285: `copy <preset>` no longer replaces an existing file whose content differs from the preset: it stops, names the file and exits 1, and `--force` overwrites it. `setup --preset rust-library` keeps an existing `deny.toml` and says so. `fix` still re-copies a drifted file (#1153).
+- c040abc: `doctor` now reports drift for a generated `ci.yml` whose `ci` gate still uses the old deny-list (it fails only on `failure` and `cancelled`, so a job that never ran, reported as `abandoned`, reads as green). `fix github-actions`, and the `swift-ci`, `python-ci`, `perl-ci`, `go-ci`, `kotlin-ci` and `rust-ci` targets, replace just that gate line with the allow-list (only `success` and `skipped` pass) when it is the only finding, so the repo's own jobs and steps stay (#1129).
+- d144274: `fix lockfile`, the command the docs tell every repo to run, now works beyond JS. On Go, Python, Swift and Rust it runs that language's own target (`go-lockfile`, `python-lockfile`, `swift-lockfile`, `rust-lockfile`). On Kotlin and Perl, which have no lockfile fixer because there is no preset to record, it says so, points to the docs for writing `.repo-tooling.json` by hand, and exits 1 instead of printing `Unknown fix target`. With `--json` the error is `no-lockfile-fixer` (#1144).
+- 9cfbb7a: `fix verify` keeps `attw` in the `verify` script when the package has an `attw` script, and builds first so there is a `dist/` to check (#1220).
+- 5f5e70a: `doctor` now flags a Go `ci.yml` that pins only Go releases older than the `go.mod` floor (`Go CI` drift), and `fix go-ci` regenerates it. Workflows using `go-version-file` or an expression are left alone (#1146).
+- bda291a: `fix go-gitlab-ci`: when `go.mod` declares a Go release newer than the pinned golangci-lint image supports, the generated GitLab lint job now installs golangci-lint with the pipeline's Go instead of using the prebuilt image, which refuses the module. This matches the GitHub job (#1141).
+- 92f1d60: `setup --preset go-library` no longer writes `package v2` (or `v3`, …) when the project directory is named like a major version; the package is named `pkgv2` instead.
+- b60466f: `doctor` no longer counts a package excluded by a `!` workspace glob as published, so `bun publish specs` agrees with the release guard.
+- 0e0f483: `fix python-ci --directory <dir>` for a Python package below the repo root now writes `.github/workflows/python-<dir>.yml` at the root, with `working-directory` set, instead of a nested workflow GitHub ignores. `doctor --directory <dir>` judges CI at the root too, so the drift clears (#1114).
+- 7a10681: `setup --preset python-library` / `python-cli` now refuses a package name that scaffolds a broken project: a Python keyword (`class`), a standard-library module (`logging`) or a tool the scaffold installs (`pytest`). The wizard rejects it at the prompt too. `setup --dry-run` no longer creates the target directory (#1115).
+- 221ecb2: `fix python-ci` and `fix python-gitlab-ci` on a pip repo that has a `requirements.txt` now install it (`pip install -r requirements.txt`) before the project and the tools, so the typecheck and pytest jobs no longer die with `ImportError` on the first third-party import. Repos without a requirements file, and uv repos, get the same CI as before (#1134).
+- 423f18a: `doctor`'s Rust CI check no longer counts a CI that only installs `cargo-deny` (or has a step named "cargo deny") as running the gate; it needs `cargo deny … check` or the `cargo-deny-action` (#1149).
+- 8cc8f9a: `setup` now scaffolds current majors: commitizen 6, cz-conventional-changelog 6, Vite 8 (with `@vitejs/plugin-react` 6) and jsdom 31. A new app that gets one of these also gets `engines.node` `^22.23.5 || ^24.22.3 || >=26.13.1` instead of `>=22`; libraries keep their range. A React app that already declares a `vite` below 8 gets `@vitejs/plugin-react` 5 when the plugin is missing.
+- 45f2f3e: `setup` now lists `@total-typescript/ts-reset` in the devDependencies of a TypeScript project. The `reset.d.ts` it copies imports that package, so a fresh scaffold failed `knip` with an unlisted dependency. An existing repo can add it by hand: `pnpm add -D @total-typescript/ts-reset`.
+- 703ebe8: `setup` with `treeshakeCheck: true` no longer adds a `treeshake` script when there is no `apps/treeshake-check` to run. It wrote the script and ran it in `verify`, where it matched no package and passed without checking anything. `setup` now says the check was not added, and how to add it with `fix treeshake-check`. The dry-run file list no longer promises the three check files.
+- dfac858: `setup` on a library now warns when it removes subpath exports. It writes only `.` to `exports`, so the next publish would have dropped those entry points without a word. The warning names each one.
+- 54e9338: The Claude skill and the AGENTS.md, Cursor and Copilot rules now match the repo language (#1099). Swift, Perl, Python, Go, Kotlin and Rust repos, and repos with no known stack, no longer get TS/JS guidance. Run `fix ai` to replace what is already there.
+- db949d2: `fix treeshake-check` no longer reports "already configured" when there is no check app.
+- f3a2a7a: `fix treeshake-check` no longer overwrites files that already exist in `apps/treeshake-check`; it writes only the missing ones and names the ones it kept.
+- 76bc601: `fix treeshake-check` no longer crashes on a Bun repo whose `package.json` starts with a byte-order mark.
+- 018ec20: The tree-shake check now lists the repo root (`.`) in the workspace next to `apps/*`, so Changesets can see the package. `fix treeshake-check` also adds both, plus the esbuild build approval, to an existing `pnpm-workspace.yaml` (before, a settings-only file left the check app outside the workspace and `treeshake` passed without running), and writes `package.json#workspaces` rather than a pnpm file in a Bun repo.
+
 ## 6.10.0
 
 ### Minor Changes
