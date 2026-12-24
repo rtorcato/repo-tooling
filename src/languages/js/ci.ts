@@ -76,7 +76,13 @@ function setupSteps(pm: PackageManagerCommands): string {
           key: \${{ needs.dependencies.outputs.cache-key }}${install}`
 }
 
-/** Primes the download cache + node_modules cache every other job restores. */
+/**
+ * Primes the download cache + node_modules cache every other job restores.
+ *
+ * No `restore-keys`: pnpm can skip a new patch when it installs over another
+ * lockfile's `node_modules` (#1235). `clean` in the key keeps the caches saved
+ * under the old fallback from being restored.
+ */
 function dependenciesJob(pm: PackageManagerCommands) {
 	return {
 		id: 'dependencies',
@@ -95,7 +101,7 @@ function dependenciesJob(pm: PackageManagerCommands) {
 
       - name: 📦 Generate cache key
         id: cache-key
-        run: echo "key=\${{ runner.os }}-${pm.name}-\${{ hashFiles(${pm.lockfileHash}) }}" >> $GITHUB_OUTPUT
+        run: echo "key=\${{ runner.os }}-${pm.name}-clean-\${{ hashFiles(${pm.lockfileHash}) }}" >> $GITHUB_OUTPUT
 
       - name: 📦 Cache dependencies
         uses: actions/cache@v6
@@ -104,8 +110,6 @@ function dependenciesJob(pm: PackageManagerCommands) {
             ${pm.cacheDir}
             node_modules
           key: \${{ steps.cache-key.outputs.key }}
-          restore-keys: |
-            \${{ runner.os }}-${pm.name}-
 
       - name: 📦 Install dependencies
         run: ${pm.frozenInstall}`,
