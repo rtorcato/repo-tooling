@@ -1154,6 +1154,22 @@ describe('fix targeted', () => {
 		expect(await fs.pathExists(join(dir, 'apps', 'treeshake-check', 'check.mjs'))).toBe(true)
 	})
 
+	it.each(['package.json', 'src/entry.ts'])(
+		'fix treeshake-check leaves an existing %s untouched without check.mjs',
+		async (file) => {
+			const dir = newTmpDir()
+			await fs.writeJson(join(dir, 'package.json'), {
+				name: '@my-org/my-lib',
+				exports: { './a': './dist/a.js', './b': './dist/b.js' },
+			})
+			const own = join(dir, 'apps', 'treeshake-check', file)
+			await fs.outputFile(own, '// mine\n')
+			await fixCommand('treeshake-check', { directory: dir, yes: true })
+			expect(await fs.readFile(own, 'utf-8')).toBe('// mine\n')
+			expect(await fs.pathExists(join(dir, 'apps', 'treeshake-check', 'check.mjs'))).toBe(false)
+		}
+	)
+
 	it('fix treeshake-check lists the workspace in package.json for a Bun repo', async () => {
 		const dir = newTmpDir()
 		await fs.writeJson(join(dir, 'package.json'), {
