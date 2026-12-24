@@ -67,6 +67,14 @@ describe('reusable JS CI workflow (#1037)', () => {
 		}
 	})
 
+	// pnpm can skip a new patch over another lockfile's node_modules (#1235).
+	it('never restores node_modules from another lockfile, inline or reusable', () => {
+		for (const workflow of [full, renderJsCiWorkflow(lib, {}, null)]) {
+			expect(workflow).not.toContain('restore-keys')
+			expect(workflow).toContain('-pnpm-clean-')
+		}
+	})
+
 	it('takes the test matrix from an input', () => {
 		expect(yaml).toContain('node: ${{ fromJSON(inputs.node-matrix) }}')
 		expect(yaml).toContain("default: '[22,26]'")
