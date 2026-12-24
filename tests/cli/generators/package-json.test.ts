@@ -19,6 +19,7 @@ import {
 import { useTmpDir } from '../../helpers/tmp-dir.js'
 
 const newTmpDir = useTmpDir()
+const TOOLING_NODE = '^22.23.5 || ^24.22.3 || >=26.13.1'
 
 function baseConfig(overrides: Partial<ProjectConfig> = {}): ProjectConfig {
 	return {
@@ -59,6 +60,49 @@ describe('generatePackageJson', () => {
 		await generatePackageJson(baseConfig(overrides), dir)
 		const pkg = await fs.readJson(join(dir, 'package.json'))
 		expect(pkg.devDependencies['@total-typescript/ts-reset']).toBe(expected)
+	})
+
+	// #1125: commitizen 6 needs a later Node 22 than the `>=22` baseline promises.
+	// Unset (undefined) leaves the baseline to generateMiscBaseline.
+	it.each([
+		[{ projectType: 'node-api', commitLint: true }, TOOLING_NODE],
+		[{ projectType: 'react-app', bundler: 'vite' }, TOOLING_NODE],
+		[
+			{ projectType: 'react-app', testing: { framework: 'vitest', environment: 'browser' } },
+			TOOLING_NODE,
+		],
+		[{ projectType: 'node-api', commitLint: true, vitePlus: true }, TOOLING_NODE],
+		[{ projectType: 'node-api' }, undefined],
+		// A library's range binds its consumers, who never install these tools.
+		[{ projectType: 'library', commitLint: true }, undefined],
+	] as const)('sets engines.node for %o: %s', async (overrides, expected) => {
+		const dir = newTmpDir()
+		await generatePackageJson(baseConfig(overrides), dir)
+		expect((await fs.readJson(join(dir, 'package.json'))).engines?.node).toBe(expected)
+	})
+
+	// plugin-react 6 peers on Vite 8 alone; an existing range is never overwritten.
+	it.each([
+		[{ devDependencies: { vite: '^7.0.0' } }, '^5.0.0'],
+		[{ devDependencies: { vite: '^7' } }, '^5.0.0'],
+		[{ dependencies: { vite: '~6.4.1' } }, '^5.0.0'],
+		[{ devDependencies: { vite: '<8' } }, '^5.0.0'],
+		[{ devDependencies: { vite: 'catalog:' } }, '^5.0.0'],
+		[{ devDependencies: { vite: '^8.1.0' } }, '^6.0.0'],
+		[{}, '^6.0.0'],
+	])('picks a plugin-react that fits %o: %s', async (existing, expected) => {
+		const dir = newTmpDir()
+		await fs.writeJson(join(dir, 'package.json'), existing)
+		await generatePackageJson(baseConfig({ projectType: 'react-app', bundler: 'vite' }), dir)
+		const pkg = await fs.readJson(join(dir, 'package.json'))
+		expect(pkg.devDependencies['@vitejs/plugin-react']).toBe(expected)
+	})
+
+	it('keeps an engines.node the project already declares', async () => {
+		const dir = newTmpDir()
+		await fs.writeJson(join(dir, 'package.json'), { engines: { node: '>=24' } })
+		await generatePackageJson(baseConfig({ projectType: 'node-api', commitLint: true }), dir)
+		expect((await fs.readJson(join(dir, 'package.json'))).engines.node).toBe('>=24')
 	})
 
 	// #952: the release workflow runs `pnpm changeset version`, which needs the CLI.

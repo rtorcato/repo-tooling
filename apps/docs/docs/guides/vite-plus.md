@@ -105,8 +105,9 @@ There is no `typecheck` job (`vp check` already type-checks) and no coverage run
 ## Node
 
 Vite+ declares `engines.node` as `^22.18.0 || ^24.11.0 || >=26.0.0`. The preset
-writes that into `package.json`, pins `.nvmrc` to `22`, and tests on Node 22
-and 26.
+writes that into a library's `package.json`, pins `.nvmrc` to `22`, and tests on
+Node 22 and 26. An app that gets commitizen 6 is given its narrower range instead,
+`^22.23.5 || ^24.22.3 || >=26.13.1`.
 
 ## doctor and fix
 
