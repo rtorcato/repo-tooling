@@ -15,6 +15,12 @@ import { packageManagerPinVersion } from './misc.js'
 import { getToolRange } from '../utils/version.js'
 import { VITE_PLUS_NODE } from './vite-plus.js'
 
+/**
+ * The floor commitizen 6 declares, the highest of the tools setup pins (jsdom 31
+ * and Vite 8 sit below it). An app's `engines.node` mustn't promise less (#1125).
+ */
+const TOOLING_NODE = '^22.23.5 || ^24.22.3 || >=26.13.1'
+
 export async function generatePackageJson(config: ProjectConfig, targetDir: string) {
 	const packageJsonPath = path.join(targetDir, 'package.json')
 
@@ -30,6 +36,14 @@ export async function generatePackageJson(config: ProjectConfig, targetDir: stri
 	const includeTreeshake =
 		Boolean(config.treeshakeCheck && config.projectType === 'library') &&
 		(await fs.pathExists(path.join(targetDir, 'apps', 'treeshake-check', 'check.mjs')))
+
+	// A library's `engines` is a promise to its consumers, who install none of
+	// these devDependencies, and Yarn 1 refuses to install outside the range.
+	const devDependencies = getDependencies(config)
+	const needsToolingNode =
+		config.projectType !== 'library' &&
+		['commitizen', 'jsdom', 'vite', 'vite-plus'].some((name) => name in devDependencies)
+	const nodeRange = needsToolingNode ? TOOLING_NODE : config.vitePlus && VITE_PLUS_NODE
 
 	const generatedScripts = getScripts(config, { includeTreeshake })
 	const existingScripts: Record<string, string> = (existingPackageJson as any)?.scripts ?? {}
@@ -50,7 +64,8 @@ export async function generatePackageJson(config: ProjectConfig, targetDir: stri
 			!config.changesets &&
 			!config.releasePlease && { private: true }),
 		// Vite+ refuses a Node outside its own range, so the repo declares it (#897).
-		...(config.vitePlus && { engines: { node: VITE_PLUS_NODE } }),
+		// Left unset otherwise, for generateMiscBaseline to fill in.
+		...(nodeRange && { engines: { node: nodeRange } }),
 		...existingPackageJson,
 		scripts: resolveScripts(config, generatedScripts, existingScripts),
 		dependencies: {
@@ -59,7 +74,7 @@ export async function generatePackageJson(config: ProjectConfig, targetDir: stri
 		},
 		devDependencies: {
 			'@rtorcato/repo-tooling': await getToolRange(),
-			...getDependencies(config),
+			...devDependencies,
 			...(existingPackageJson as any)?.devDependencies,
 		},
 	}
@@ -515,7 +530,7 @@ function getDependencies(config: ProjectConfig): Record<string, string> {
 		deps['@vitest/coverage-v8'] = '^4.1.9'
 		if (config.testing.environment === 'browser' || config.testing.environment === 'both') {
 			deps['@vitest/ui'] = '^4.1.9'
-			deps['jsdom'] = '^25.0.0'
+			deps['jsdom'] = '^31.0.0'
 		}
 	} else if (config.testing.framework === 'jest') {
 		deps['jest'] = '^29.0.0'
@@ -545,11 +560,11 @@ function getDependencies(config: ProjectConfig): Record<string, string> {
 		// Rolldown transpiles TypeScript natively — no plugin-typescript/tslib.
 		deps['rolldown'] = '^1.0.0'
 	} else if (config.bundler === 'vite') {
-		deps['vite'] = '^6.0.0'
+		deps['vite'] = '^8.0.0'
 		// generateViteConfig emits `import react from '@vitejs/plugin-react'` for
 		// react-app, so the plugin has to be installed or `vite build` can't even
 		// load the config. Keep this condition in step with that one.
-		if (config.projectType === 'react-app') deps['@vitejs/plugin-react'] = '^5.0.0'
+		if (config.projectType === 'react-app') deps['@vitejs/plugin-react'] = '^6.0.0'
 	}
 
 	// Types for the React runtime getRuntimeDependencies adds.
@@ -587,8 +602,8 @@ function getDependencies(config: ProjectConfig): Record<string, string> {
 	// Commit linting (enforcement) + commitizen (assistance)
 	if (config.commitLint) {
 		Object.assign(deps, COMMITLINT_DEPS)
-		deps['commitizen'] = '^4.3.1'
-		deps['cz-conventional-changelog'] = '^3.3.0'
+		deps['commitizen'] = '^6.0.0'
+		deps['cz-conventional-changelog'] = '^6.0.0'
 	}
 
 	// Semantic release: shared with `fix semantic-release` (#875).
@@ -618,8 +633,8 @@ function getVitePlusDependencies(config: ProjectConfig): Record<string, string> 
 	}
 	if (config.commitLint) {
 		Object.assign(deps, COMMITLINT_DEPS)
-		deps['commitizen'] = '^4.3.1'
-		deps['cz-conventional-changelog'] = '^3.3.0'
+		deps['commitizen'] = '^6.0.0'
+		deps['cz-conventional-changelog'] = '^6.0.0'
 	}
 	if (config.semanticRelease) Object.assign(deps, SEMANTIC_RELEASE_DEPS)
 	if (config.changesets) deps['@changesets/cli'] = CHANGESETS_CLI_RANGE
