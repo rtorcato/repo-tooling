@@ -208,19 +208,31 @@ export async function generateTreeshakeCheck(
 		},
 	}
 
-	const checkPath = path.join(root, 'check.mjs')
-	const entryPath = path.join(root, 'src', 'entry.ts')
-	const pkgPath = path.join(root, 'package.json')
-
-	await fs.writeJson(pkgPath, packageJson, { spaces: 2 })
-	await fs.writeFile(checkPath, renderCheckScript(opts))
-	await fs.writeFile(entryPath, renderEntry(opts.workspaceName, opts.allowedSubpath))
-
-	const written = [
-		path.join(appDir, 'package.json'),
-		path.join(appDir, 'check.mjs'),
-		path.join(appDir, 'src', 'entry.ts'),
+	const files: [string, string][] = [
+		['package.json', `${JSON.stringify(packageJson, null, 2)}\n`],
+		['check.mjs', renderCheckScript(opts)],
+		[path.join('src', 'entry.ts'), renderEntry(opts.workspaceName, opts.allowedSubpath)],
 	]
+
+	// A file that is already there may be the user's own, so it is left as is (#1226).
+	const written: string[] = []
+	const kept: string[] = []
+	for (const [file, content] of files) {
+		const relative = path.join(appDir, file)
+		if (await fs.pathExists(path.join(root, file))) {
+			kept.push(relative)
+		} else {
+			await fs.writeFile(path.join(root, file), content)
+			written.push(relative)
+		}
+	}
+	if (kept.length > 0) {
+		console.error(
+			chalk.yellow(
+				`   Kept existing ${kept.join(', ')} — make sure the app's \`check\` script runs check.mjs`
+			)
+		)
+	}
 
 	const workspaceFile =
 		opts.packageManager === 'bun'
