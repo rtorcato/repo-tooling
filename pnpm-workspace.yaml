@@ -57,8 +57,8 @@ overrides:
   'joi@>=17.0.0 <17.13.9': '17.13.9'
   'js-yaml@>=4.0.0 <4.3.2': '4.3.2'
   'minimatch@>=7.0.0 <11.0.10': '>=11.0.10'
-  'postcss-selector-parser@<6.1.5': '6.1.5'
-  'postcss-selector-parser@>=7.0.0 <7.1.6': '7.1.6'
+  'postcss-selector-parser@<6.1.6': '6.1.6'
+  'postcss-selector-parser@>=7.0.0 <7.1.8': '7.1.8'
   'proxy-addr@<2.0.8': '2.0.8'
   'qs@>=6.0.0 <6.16.1': '6.16.1'
   'terser@>=5.0.0 <5.51.3': '5.51.3'
@@ -69,6 +69,16 @@ overrides:
   'websocket-driver@<0.8.3': '0.8.3'
   'ws@>=7.0.0 <7.5.14': '7.5.14'
   'ws@>=8.0.0 <8.23.0': '8.23.0'
+  # cheerio and renderkid, both at their newest, and jsdom still ask for
+  # vulnerable versions (#1233). Ranged so cli-highlight keeps parse5 5 and 6.
+  'parse5@>=7.0.0 <8.1.1': '^8.1.1'
+  # domutils 4 stopped re-exporting domhandler's helpers, which cheerio-select
+  # and css-select still call; the patch puts them back. Pinned so the patch and
+  # the package move together.
+  domutils: '4.1.2'
+
+patchedDependencies:
+  domutils@4.1.2: patches/domutils@4.1.2.patch
 
 # Don't re-verify node_modules on every script run — the check costs a
 # second per invocation and CI installs with --frozen-lockfile anyway.
