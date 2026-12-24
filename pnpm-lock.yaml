@@ -34,7 +34,6 @@ overrides:
   ws@>=8.0.0 <8.23.0: 8.23.0
   parse5@>=7.0.0 <8.1.1: ^8.1.1
   domutils: 4.1.2
-  semver@>=6.0.0 <6.3.2: ^6.3.2
 
 patchedDependencies:
   domutils@4.1.2: 3b568e78952b70bcf507f24f1d867373871abccebb8c9e195f3518dfecb39f89
