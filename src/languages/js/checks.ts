@@ -4,7 +4,12 @@ import type { BadgeAudience, FileCheck, GitHooksProfile } from '../../base/check
 import { checkFile, hookHasUncommented } from '../../base/checks.js'
 import { type GitExec, realGitExec } from '../../base/git-identity.js'
 import { gitRoot, publicWorkspacePackages } from '../../base/github-settings.js'
-import { detectPackageManager, PUBLISHED_DEPENDENCY_GROUPS } from '../../base/package-manager.js'
+import {
+	detectPackageManager,
+	type PackageManager,
+	packageManagerCommands,
+	PUBLISHED_DEPENDENCY_GROUPS,
+} from '../../base/package-manager.js'
 import {
 	CLAUDE_SETTINGS_FILE,
 	readClaudeSettings,
@@ -705,14 +710,23 @@ export async function checkNodeTestMatrix(dir: string, pkg: Pkg | null): Promise
  * installed by the `prepare` script so a fresh clone wires the hooks on
  * `pnpm install`.
  */
-export function jsGitHooksProfile(pkg: Pkg | null): GitHooksProfile {
+export function jsGitHooksProfile(
+	pkg: Pkg | null,
+	manager: PackageManager = 'pnpm'
+): GitHooksProfile {
+	const verify = {
+		verifyCommand: packageManagerCommands(manager).script('verify'),
+		// A repo that moved to Bun may still call `pnpm verify`: it runs the same
+		// script, and `fix husky` leaves such a hook alone (#1231).
+		...(manager === 'bun' && { alsoAccepts: 'pnpm verify' }),
+	}
 	const scripts = (pkg?.scripts as Record<string, string> | undefined) ?? {}
 	// Vite+ installs its hooks with `vp config` into .vite-hooks/ (#897).
 	if (/\bvp\s+config\b/.test(scripts.prepare ?? '')) {
 		return {
 			dir: '.vite-hooks',
 			install: { present: true, label: '`prepare: vp config` script' },
-			verifyCommand: 'pnpm verify',
+			...verify,
 			fixTarget: 'husky',
 		}
 	}
@@ -722,7 +736,7 @@ export function jsGitHooksProfile(pkg: Pkg | null): GitHooksProfile {
 			present: /\bhusky\b/.test(scripts.prepare ?? ''),
 			label: '`prepare: husky` script',
 		},
-		verifyCommand: 'pnpm verify',
+		...verify,
 		fixTarget: 'husky',
 	}
 }
