@@ -46,12 +46,35 @@ export const PINS: Record<string, string> = {
 	'cloudflare/wrangler-action@v3': '9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3.15.0',
 }
 
-const USES = /(uses:\s*['"]?)([\w.-]+\/[\w./-]+@v[\w.]+)(?=['"]?(?:\s|$))/g
+/**
+ * A `uses:` line: the lead, an optional quote, the tag ref, the same quote, and
+ * at most a comment. Anchored to the line, so a comment naming an action is left.
+ */
+const USES =
+	/^([ \t]*(?:-[ \t]+)?uses:[ \t]*)(['"]?)([\w.-]+\/[\w./-]+@v[\w.]+)\2([ \t]+#[^\r\n]*)?(?=[ \t]*\r?$)/gm
+
+/** A comment that only names the version (`# v7`, `# tag=v7.0.1`), which the pin's replaces. */
+const VERSION_COMMENT = /^[ \t]+#[ \t]*(?:tag=)?v?\d+(?:\.\d+)*$/
+
+/** The table entry for `owner/repo@tag`: the tag itself, or the release an entry records. */
+function pinFor(ref: string): string | undefined {
+	const [action, tag] = ref.split('@')
+	return (
+		PINS[ref] ??
+		Object.entries(PINS).find(
+			([key, pin]) => key.startsWith(`${action}@`) && pin.endsWith(` # ${tag}`)
+		)?.[1]
+	)
+}
 
 /** Rewrite every known `uses: owner/repo@tag` in a workflow to its commit SHA. */
 export function pinActions(workflow: string): string {
-	return workflow.replace(USES, (match, lead: string, ref: string) => {
-		const pin = PINS[ref]
-		return pin ? `${lead}${ref.slice(0, ref.indexOf('@'))}@${pin}` : match
+	return workflow.replace(USES, (match, lead: string, quote: string, ref: string, comment = '') => {
+		const pin = pinFor(ref)
+		if (!pin) return match
+		const [sha, version] = pin.split(' # ')
+		const note = VERSION_COMMENT.test(comment.trimEnd()) ? '' : comment
+		// The version comment goes after the closing quote: inside it, it is part of the ref.
+		return `${lead}${quote}${ref.slice(0, ref.indexOf('@'))}@${sha}${quote} # ${version}${note}`
 	})
 }

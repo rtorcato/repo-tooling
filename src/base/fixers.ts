@@ -13,6 +13,7 @@
  */
 import path from 'node:path'
 import chalk from 'chalk'
+import { pinActions } from './action-pins.js'
 import fs from './safe-fs.js'
 import { detectPackageManagerIn, packageManagerCommands } from './package-manager.js'
 import { installAgentRules, installAiSetup } from '../cli/generators/agent-rules.js'
@@ -48,7 +49,12 @@ import {
 	RELEASE_GATE_CHECK,
 	releases,
 } from './github-settings.js'
-import { CI_PERMISSIONS_CHECK, jobsOnDefaultToken } from './checks.js'
+import {
+	ACTION_PINS_CHECK,
+	CI_PERMISSIONS_CHECK,
+	jobsOnDefaultToken,
+	readActionPins,
+} from './checks.js'
 import { FixerAbort } from './fixer-abort.js'
 import { closeCompletedMilestones } from './milestones.js'
 import type { CheckResult } from './types.js'
@@ -290,6 +296,37 @@ export const BASE_FIXERS: Fixer[] = [
 			}
 			const written = await generateCodeQLWorkflow(root, codeqlLanguages)
 			return { filesWritten: written.map((f) => path.relative(targetDir, path.join(root, f))) }
+		},
+	},
+	{
+		target: 'action-pins',
+		description:
+			"Re-pin the actions in every workflow to a commit SHA from repo-tooling's table, changing `uses:` lines only",
+		appliesTo: [ACTION_PINS_CHECK],
+		outputs: ['.github/workflows'],
+		riskLevel: 'safe-merge',
+		canFixDrift: true,
+		async run({ targetDir, root = targetDir }) {
+			const workflowsDir = path.join(root, '.github', 'workflows')
+			if (!(await fs.pathExists(workflowsDir))) return { filesWritten: [] }
+			const filesWritten: string[] = []
+			for (const name of (await fs.readdir(workflowsDir)).sort()) {
+				if (!/\.ya?ml$/.test(name)) continue
+				const file = path.join(workflowsDir, name)
+				const workflow = await fs.readFile(file, 'utf-8')
+				const pinned = pinActions(workflow)
+				if (pinned === workflow) continue
+				await fs.writeFile(file, pinned)
+				filesWritten.push(path.relative(targetDir, file))
+			}
+			const left = (await readActionPins(root))?.unpinned ?? []
+			if (left.length === 0) return { filesWritten }
+			const message = `no SHA on record for ${left.join(', ')}`
+			const hint = "pin each to its tag's commit SHA by hand, with a `# vX.Y.Z` comment"
+			// Nothing written is a refusal, so the run doesn't report a fix it didn't make.
+			if (filesWritten.length === 0) throw new FixerAbort('action-pins-unknown', message, hint)
+			console.error(chalk.yellow(`   ${message}: ${hint}`))
+			return { filesWritten }
 		},
 	},
 	{

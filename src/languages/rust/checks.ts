@@ -121,6 +121,6 @@ export async function runRustChecks(dir: string): Promise<CheckResult[]> {
 		await checkFile(dir, DENY_CHECK),
 		await checkRustGitignore(dir),
 		await checkRustCI(dir),
-		await checkActionPins(dir, 'rust-ci'),
+		await checkActionPins(dir),
 	]
 }

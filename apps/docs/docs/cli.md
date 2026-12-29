@@ -144,7 +144,7 @@ Some checks read live GitHub state over `gh`: branch protection, merge and secur
 | Repo baseline | `package.json`, `EditorConfig`, `VS Code extensions` (`.vscode/extensions.json`), `Git identity` (`user.email` is a real address), `Git author history`, `Community health` (`CONTRIBUTING.md`, `SECURITY.md`), `Declared exceptions` (`rules.exceptions` in `.repo-tooling.json`) |
 | Tooling presets | TypeScript, Biome, ESLint, Prettier, Oxlint, Vitest, Commitlint |
 | Automation | `Git hooks`, `Pre-push hook`, `lint-staged`, `verify script`, semantic-release, knip |
-| CI / supply chain | `GitHub Actions`, `Release token` (semantic-release needs `RELEASE_TOKEN`, with `GITHUB_TOKEN` as fallback), `npm OIDC publish`, `npm trusted publisher`, `CI token permissions`, Dependabot, CodeQL, `Reusable workflow pins`, `GitLab CI` |
+| CI / supply chain | `GitHub Actions`, `Release token` (semantic-release needs `RELEASE_TOKEN`, with `GITHUB_TOKEN` as fallback), `npm OIDC publish`, `npm trusted publisher`, `CI token permissions`, Dependabot, CodeQL, `Action pins` (JS, Swift, Go and Rust), `Reusable workflow pins`, `GitLab CI` |
 | Build / docs | TypeDoc, `size-limit`, `Tree-shake check` |
 | Ecosystem | Bun runtime, Turborepo / Nx, Tailwind / PostCSS |
 | GitHub (live, over `gh`) | `Branch protection`, `Merge settings`, `Workflow permissions`, `Code-scanning gate`, `Security updates`, `Release gate`, `Release environment`, `Release secrets`, `Release reviewers`, `Repository secrets`, `Milestones`, `Repository metadata` |
@@ -152,6 +152,12 @@ Some checks read live GitHub state over `gh`: branch protection, merge and secur
 ### CI token permissions
 
 **CI token permissions** fails when a generated `ci.yml` has no top-level `permissions:` block, so its jobs run with the repo's default `GITHUB_TOKEN`, which may be read/write. It only looks at a workflow with the generated `check-skip` job, and is `ok` when every job sets its own `permissions:`. `fix ci-permissions` adds `permissions: contents: read` above `jobs:` and leaves the jobs alone. A job that writes needs its own `permissions:`; the fixer refuses when a job without one publishes, runs `git push` (with or without options such as `-C <dir>`) or reads the token, and when a workflow-level `env:` passes the token to every job. It can't see every write (a third-party action, say), so check your own jobs.
+
+### Action pins
+
+**Action pins** fails when any workflow in `.github/workflows/` uses a third-party action by a tag or branch instead of a full commit SHA, since a tag can be moved to other code. Local actions (`./…`) and `docker://` images are skipped. It runs on JavaScript, Swift, Go and Rust repos.
+
+`fix action-pins` rewrites the `uses:` lines in every workflow to the commit SHA, with a `# vX.Y.Z` comment so Dependabot keeps it current. It only knows the actions repo-tooling's own generators emit, at the versions in its table: it never moves a repo to another major. Anything else is listed for you to pin by hand, and the fixer refuses when it could pin none of them. A major tag such as `@v7` becomes the release the table records, which can be older than the one the tag points to now; Dependabot then bumps it.
 
 ### Reusable workflow pins
 
@@ -337,6 +343,7 @@ Implementation note: the preview is computed by shadow-running the fixer in a te
 | `dependabot` | `.github/dependabot.yml` (monthly, grouped: production-minor/dev-minor/major-updates) + the `dependabot-automerge.yml` workflow — see [Dependabot strategy](./guides/dependabot-strategy.md) |
 | `renovate` | `renovate.json` (alternative to Dependabot) |
 | `codeql` | `.github/workflows/codeql.yml` (security scanning). The job skips on a private repo, where the results upload is rejected without code scanning, and runs once the repo is public. A private repo that has code scanning sets the `CODEQL_ENABLED` repository variable to `true` |
+| `action-pins` | commit SHAs for the actions in every workflow, from repo-tooling's table. Changes `uses:` lines only; see [Action pins](#action-pins) |
 | `ci-permissions` | a top-level `permissions: contents: read` in a generated `ci.yml`, leaving its jobs as they are. Refuses when a job without its own `permissions:` publishes, runs `git push` (also `git -C <dir> push`) or reads the token, or when the workflow-level `env:` passes it |
 | `github-settings` | branch protection + auto-merge + workflow permissions + Dependabot vulnerability alerts, automated security fixes and private vulnerability reporting (the `Security updates` check) + a code-scanning branch ruleset (when CodeQL is on, the `Code-scanning gate` check) via `gh api` (mutates the remote repo). Applies [`rules.github`](./reference/repo-tooling-json.mdx#rulesgithub--the-github-settings-this-repo-should-have) when the repo declares it |
 | `milestones` | closes 100%-complete open milestones, then opens a rolling `next` one if none is left, via `gh api` (mutates the remote repo). Never deletes one. Explicit-only, and refuses to close anything when a workflow, in the working tree or on the default branch, runs on milestone close, since that publishes — see [milestone hygiene](./guides/git-flow.md#milestones) |

@@ -588,21 +588,18 @@ export async function readCiText(dir: string): Promise<string | null> {
 const PINNED_SHA = /^[0-9a-f]{40}$/
 const STEP_USES = /^\s*-?\s*uses:\s*['"]?([^'"\s#]+)/
 
+export const ACTION_PINS_CHECK = 'Action pins'
+
 /**
- * Every third-party action pinned to a commit SHA (#985's rule, for repos the
- * generator didn't write). A tag can be moved to point at other code; a SHA
- * can't. Local actions (`./…`) and `docker://` images are out of scope.
+ * How many third-party `uses:` in `.github/workflows/` pin a commit SHA, and
+ * which don't, as `file:line (ref)`. Null when there is no workflows directory.
+ * Local actions (`./…`) and `docker://` images are out of scope.
  */
-export async function checkActionPins(
-	dir: string,
-	/** The language's `fix` target that writes a pinned ci.yml. */
-	ciFixTarget: string
-): Promise<CheckResult> {
-	const check = 'Action pins'
+export async function readActionPins(
+	dir: string
+): Promise<{ pinned: number; unpinned: string[] } | null> {
 	const workflowsDir = path.join(dir, '.github', 'workflows')
-	if (!(await fs.pathExists(workflowsDir))) {
-		return { check, status: 'ok', detail: 'not applicable — no .github/workflows/' }
-	}
+	if (!(await fs.pathExists(workflowsDir))) return null
 
 	const files = (await fs.readdir(workflowsDir))
 		.filter((f) => f.endsWith('.yml') || f.endsWith('.yaml'))
@@ -619,13 +616,26 @@ export async function checkActionPins(
 			else unpinned.push(`${file}:${i + 1} (${ref})`)
 		}
 	}
+	return { pinned, unpinned }
+}
 
+/**
+ * Every third-party action pinned to a commit SHA (#985's rule, for repos the
+ * generator didn't write). A tag can be moved to point at other code; a SHA
+ * can't.
+ */
+export async function checkActionPins(dir: string): Promise<CheckResult> {
+	const check = ACTION_PINS_CHECK
+	const pins = await readActionPins(dir)
+	if (!pins) return { check, status: 'ok', detail: 'not applicable — no .github/workflows/' }
+
+	const { pinned, unpinned } = pins
 	if (unpinned.length > 0) {
 		return {
 			check,
 			status: 'drift',
 			detail: `actions not pinned to a commit SHA: ${unpinned.join(', ')}`,
-			hint: `Pin each to its tag's commit SHA with a \`# vX.Y.Z\` comment (Dependabot keeps those current). \`fix ${ciFixTarget}\` rewrites ci.yml pinned; other workflows need a hand re-pin`,
+			hint: "`fix action-pins` re-pins every workflow from repo-tooling's table. Pin anything it doesn't list to its tag's commit SHA with a `# vX.Y.Z` comment (Dependabot keeps those current)",
 		}
 	}
 	return {

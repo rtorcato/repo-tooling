@@ -28,11 +28,14 @@ The standard here is the one [`swift-common`](https://github.com/rtorcato/swift-
 | Swift tests | `missing` | — (manifest edit, or `swift-ci`) |
 | DocC | `optional-missing` | `docc` |
 | Release automation | `optional-missing` | `swift-release` |
+| Action pins | — | `action-pins` |
 | Git hooks | `optional-missing` | `swift-git-hooks` |
 | Pre-push hook | `optional-missing` | `swift-git-hooks` |
 | lockfile | `optional-missing` | `swift-lockfile` |
 
 `lockfile` is the `.repo-tooling.json` record of the tool choices. `fix swift-lockfile` writes it from the `swift-library` preset's config, since a SwiftPM repo has no `package.json` to infer them from.
+
+`Action pins` wants every third-party `uses:` in any workflow pinned to a full commit SHA. `fix action-pins` re-pins the actions [repo-tooling has a SHA for](../cli.md#action-pins).
 
 `Package.swift` is checked for two things SwiftPM will not infer: a `// swift-tools-version:` comment (without it the manifest doesn't parse) and an explicit `platforms:` clause (without it SwiftPM assumes its oldest supported deployment target, which rejects modern APIs at build time). There's no fixer — rewriting someone's manifest isn't safe, so `doctor` reports and you edit.
 
