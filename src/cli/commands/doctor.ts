@@ -71,6 +71,7 @@ import {
 	type BadgeAudience,
 	checkAiSetup,
 	checkCodeowners,
+	checkActionPins,
 	checkCiPermissions,
 	checkCodeQL,
 	checkCommunityHealth,
@@ -641,6 +642,7 @@ async function runChecks(
 				codeqlLanguages: languageModule.codeqlLanguages,
 			})),
 			...(await runSwiftChecks(targetDir)),
+			await checkActionPins((await gitRoot(targetDir)) ?? targetDir),
 		]
 		return applyExceptions(demoteDeclined(results, lock), lock)
 	}
@@ -826,6 +828,7 @@ async function runChecks(
 		results.push(await checkBunPublishSpecs(targetDir, pkg))
 	}
 	results.push(await checkClaudeWorktreeSettings(targetDir, pkg))
+	results.push(await checkActionPins(root))
 	// Turborepo is monorepo-only — only surface the check when a workspace exists.
 	if (await fs.pathExists(path.join(targetDir, 'pnpm-workspace.yaml'))) {
 		results.push(await checkTurborepo(targetDir))

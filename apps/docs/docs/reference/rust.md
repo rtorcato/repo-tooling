@@ -39,7 +39,7 @@ An existing `Cargo.toml` is left untouched, and no source files are written besi
 | cargo-deny | `missing` | `cargo-deny` |
 | Rust .gitignore | `missing` | `rust-gitignore` |
 | Rust CI | `missing` | `rust-ci` |
-| Action pins | — | — (re-pin by hand, or `rust-ci` for ci.yml) |
+| Action pins | — | `action-pins` |
 | Git hooks / Pre-push hook | `optional-missing` | `rust-git-hooks` |
 | GitHub Actions / GitLab CI | `optional-missing` | `rust-ci` / `rust-gitlab-ci` |
 | lockfile | `optional-missing` | `rust-lockfile` |
@@ -48,7 +48,7 @@ An existing `Cargo.toml` is left untouched, and no source files are written besi
 - **cargo-deny** wants `deny.toml`, `.deny.toml` or `.cargo/deny.toml` with at least one of its `advisories`, `licenses`, `bans` or `sources` sections.
 - **Rust .gitignore** wants `target/` ignored. `fix rust-gitignore` appends it and keeps your own entries.
 - **Rust CI** pools every workflow (and `.gitlab-ci.yml`) and wants `cargo fmt … --check`, `cargo clippy` with `-D warnings` (on the line or through `RUSTFLAGS`), `cargo test` or `cargo nextest`, and `cargo deny` or its action.
-- **Action pins** wants every third-party `uses:` pinned to a full commit SHA. Local actions (`./…`) and `docker://` images are skipped.
+- **Action pins** wants every third-party `uses:` pinned to a full commit SHA. Local actions (`./…`) and `docker://` images are skipped. `fix action-pins` re-pins the actions [repo-tooling has a SHA for](../cli.md#action-pins).
 
 Dependabot and CodeQL come from the base checks. A Cargo repo's `dependabot.yml` needs `cargo`, `rust-toolchain` and `github-actions` entries, and CodeQL scans `rust`. Dependabot counts every Cargo dependency as a production one, so crate bumps are never auto-merged; they wait for a person.
 

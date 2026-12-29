@@ -82,7 +82,8 @@ describe('emitted workflows pin every action to a commit SHA (#985)', () => {
 			'      - uses: actions/checkout@v7\n      - uses: "pnpm/action-setup@v6"\n      - uses: ./\n      - uses: acme/unknown@v1\n'
 		)
 		expect(out).toMatch(/uses: actions\/checkout@[0-9a-f]{40} # v7\.\d+\.\d+\n/)
-		expect(out).toMatch(/uses: "pnpm\/action-setup@[0-9a-f]{40} # v6\.\d+\.\d+"\n/)
+		// The comment follows the closing quote: inside it, it would be part of the ref.
+		expect(out).toMatch(/uses: "pnpm\/action-setup@[0-9a-f]{40}" # v6\.\d+\.\d+\n/)
 		expect(out).toContain('uses: ./\n')
 		expect(out).toContain('uses: acme/unknown@v1\n')
 	})

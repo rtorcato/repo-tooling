@@ -90,7 +90,6 @@ describe('go fixers', () => {
 			'README badges',
 			'Go module',
 			'Go tests',
-			'Action pins',
 		])
 	})
 

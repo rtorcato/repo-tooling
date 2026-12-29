@@ -177,14 +177,14 @@ describe('checkActionPins', () => {
 				'      - uses: actions/setup-go@v7',
 			].join('\n')
 		)
-		const result = await checkActionPins(dir, 'go-ci')
+		const result = await checkActionPins(dir)
 		expect(result.status).toBe('drift')
 		expect(result.detail).toContain('ci.yml:4 (actions/setup-go@v7)')
 		expect(result.detail).not.toContain('checkout')
 	})
 
 	it('is ok with no workflows', async () => {
-		expect((await checkActionPins(newTmpDir(), 'go-ci')).status).toBe('ok')
+		expect((await checkActionPins(newTmpDir())).status).toBe('ok')
 	})
 })
 

@@ -1,7 +1,6 @@
 /**
  * Rust language module — fixers (#1095). One per check in ./checks.ts that has
- * a file to write. `Action pins` has none: the SHA of someone else's action is
- * content only the project can supply, so its hint says what to do.
+ * a file to write.
  */
 import path from 'node:path'
 import chalk from 'chalk'

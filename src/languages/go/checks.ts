@@ -255,6 +255,6 @@ export async function runGoChecks(dir: string): Promise<CheckResult[]> {
 		await checkGoGitignore(dir),
 		await checkGoTests(dir),
 		await checkGoCI(dir),
-		await checkActionPins(dir, 'go-ci'),
+		await checkActionPins(dir),
 	]
 }

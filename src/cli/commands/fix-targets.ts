@@ -27,6 +27,7 @@ const FIX_TARGETS: Record<string, string> = {
 	'GitHub Actions': 'github-actions',
 	'npm OIDC publish': 'github-actions',
 	'CI token permissions': 'ci-permissions',
+	'Action pins': 'action-pins',
 	'npm trusted publisher': 'npm-trusted-publisher',
 	Dependabot: 'dependabot',
 	CodeQL: 'codeql',
@@ -129,9 +130,8 @@ const GO_FIX_TARGETS: Record<string, string> = {
 	'golangci-lint': 'golangci-lint',
 	'Go .gitignore': 'go-gitignore',
 	lockfile: 'go-lockfile',
-	// `Go module`, `Go tests` and `Action pins` are deliberately absent: the
-	// module path, the tests and another repo's commit SHA are content only the
-	// project can supply. Their own hints say what to do.
+	// `Go module` and `Go tests` are deliberately absent: the module path and the
+	// tests are content only the project can supply. Their own hints say what to do.
 }
 
 /** The same shadowing for the Kotlin module (#1090). */
@@ -156,7 +156,6 @@ const RUST_FIX_TARGETS: Record<string, string> = {
 	'cargo-deny': 'cargo-deny',
 	'Rust .gitignore': 'rust-gitignore',
 	lockfile: 'rust-lockfile',
-	// `Action pins` is deliberately absent, as for Go.
 }
 
 const FIX_TARGETS_BY_LANGUAGE: Record<string, Record<string, string>> = {

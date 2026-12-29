@@ -1,8 +1,7 @@
 /**
  * Go language module — fixers (#1093). One per check in ./checks.ts that has
- * a file to write. `Go module`, `Go tests` and `Action pins` have none: the
- * module path, the tests and the SHA of someone else's action are content only
- * the project can supply, so their hints say what to do.
+ * a file to write. `Go module` and `Go tests` have none: the module path and the
+ * tests are content only the project can supply, so their hints say what to do.
  */
 import path from 'node:path'
 import chalk from 'chalk'
