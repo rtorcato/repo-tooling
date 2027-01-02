@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { checkWorkflowEntries, listWorkflows } from '../../base/workflows.js'
 import chalk from 'chalk'
 import fs from 'fs-extra'
 import {
@@ -221,9 +222,7 @@ async function checkReleaseToken(target: string, offline?: boolean): Promise<Che
 		return { check: 'Release token', status: 'optional-missing', detail: 'no .github/workflows/' }
 	}
 	try {
-		const files = await fs.readdir(workflowsDir)
-		for (const f of files) {
-			if (!(f.endsWith('.yml') || f.endsWith('.yaml'))) continue
+		for (const f of await listWorkflows(workflowsDir)) {
 			const content = await fs.readFile(path.join(workflowsDir, f), 'utf-8')
 			// A comment runs nothing: this repo's docs.yml only *mentions*
 			// semantic-release, and sorts ahead of release.yml (#753).
@@ -537,6 +536,8 @@ async function runBaseChecks(
 		results.push(await checkGitHooks(dir, opts.hooks))
 		results.push(await checkPrePushHook(dir, opts.hooks))
 	}
+	const workflowEntries = await checkWorkflowEntries(root)
+	if (workflowEntries) results.push(workflowEntries)
 	results.push(await checkGitHubActions(root, opts.presetWorkflow, opts.presetRelease ?? null))
 	results.push(await checkCiPermissions(root))
 	results.push(await checkDependabot(dir))

@@ -6,6 +6,7 @@
  * reject seam as `GhExec`, so tests never touch the registry and a network or
  * auth failure degrades to "couldn't check" rather than a failed doctor run.
  */
+import { listWorkflows } from '../../base/workflows.js'
 import { execFile } from 'node:child_process'
 import path from 'node:path'
 import chalk from 'chalk'
@@ -90,8 +91,7 @@ export async function findNpmPublishJob(dir: string): Promise<NpmPublishJob | nu
 		workflowsDir = path.join(root, '.github', 'workflows')
 		if (!(await fs.pathExists(workflowsDir))) return null
 	}
-	for (const file of (await fs.readdir(workflowsDir)).sort()) {
-		if (!/\.ya?ml$/.test(file)) continue
+	for (const file of await listWorkflows(workflowsDir)) {
 		const content = await fs.readFile(path.join(workflowsDir, file), 'utf-8')
 		if (!publishes(uncommented(content))) continue
 		const jobs = [...workflowJobs(content).values()].map(uncommented)

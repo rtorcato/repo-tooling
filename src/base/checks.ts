@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { isReadableFile, listWorkflows } from './workflows.js'
 import fs from 'fs-extra'
 import { BLOCK_START, hasStaleAgentBlock } from '../cli/generators/agent-rules.js'
 import { BADGE_START, hasPublicOnlyBadges } from '../cli/generators/badges.js'
@@ -242,8 +243,7 @@ export async function checkGitHubActions(
 	}
 
 	try {
-		const files = await fs.readdir(workflowsDir)
-		const workflows = files.filter((f) => f.endsWith('.yml') || f.endsWith('.yaml'))
+		const workflows = await listWorkflows(workflowsDir)
 		if (workflows.length === 0) {
 			return {
 				check: 'GitHub Actions',
@@ -261,7 +261,7 @@ export async function checkGitHubActions(
 		// is exactly the drift that loops (a bump here, a sync there, forever).
 		const read = async (f: string) => {
 			const p = path.join(workflowsDir, f)
-			return (await fs.pathExists(p)) ? await fs.readFile(p, 'utf-8') : null
+			return (await isReadableFile(p)) ? await fs.readFile(p, 'utf-8') : null
 		}
 		const deltas: string[] = []
 		let hint =
@@ -393,7 +393,7 @@ export async function checkDependabot(dir: string): Promise<CheckResult> {
 			)
 			const automergePath = path.join(dir, '.github', 'workflows', 'dependabot-automerge.yml')
 			let behind: string[] = []
-			if (await fs.pathExists(automergePath)) {
+			if (await isReadableFile(automergePath)) {
 				// Pre-#423 workflows gated on the semver type alone, so production
 				// bumps of a published package merged with nobody in the loop. The
 				// canonical gate also requires the dev-minor group.
@@ -561,9 +561,7 @@ async function ciFiles(dir: string): Promise<string[]> {
 	const candidates: string[] = ['.gitlab-ci.yml', '.gitlab-ci.yaml']
 	const workflowsDir = path.join(dir, '.github', 'workflows')
 	if (await fs.pathExists(workflowsDir)) {
-		const files = (await fs.readdir(workflowsDir)).filter(
-			(f) => f.endsWith('.yml') || f.endsWith('.yaml')
-		)
+		const files = await listWorkflows(workflowsDir)
 		candidates.unshift(...files.map((f) => path.join('.github', 'workflows', f)))
 	}
 	const present: string[] = []
@@ -601,9 +599,7 @@ export async function readActionPins(
 	const workflowsDir = path.join(dir, '.github', 'workflows')
 	if (!(await fs.pathExists(workflowsDir))) return null
 
-	const files = (await fs.readdir(workflowsDir))
-		.filter((f) => f.endsWith('.yml') || f.endsWith('.yaml'))
-		.sort()
+	const files = await listWorkflows(workflowsDir)
 	let pinned = 0
 	const unpinned: string[] = []
 	for (const file of files) {
@@ -667,7 +663,7 @@ export async function checkReusableWorkflowPins(dir: string): Promise<CheckResul
 	const workflowsDir = path.join(dir, '.github', 'workflows')
 	let files: string[] = []
 	try {
-		files = (await fs.readdir(workflowsDir)).filter((f) => /\.ya?ml$/.test(f)).sort()
+		files = await listWorkflows(workflowsDir)
 	} catch {
 		// No workflows directory: nothing calls a reusable workflow.
 	}
@@ -727,7 +723,7 @@ export async function checkDocsCheck(dir: string): Promise<CheckResult> {
 	const workflowsDir = path.join(dir, '.github', 'workflows')
 	let files: string[] = []
 	try {
-		files = (await fs.readdir(workflowsDir)).filter((f) => /\.ya?ml$/.test(f)).sort()
+		files = await listWorkflows(workflowsDir)
 	} catch {
 		// No workflows: nothing wires the check.
 	}

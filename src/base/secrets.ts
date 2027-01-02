@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { listWorkflows } from './workflows.js'
 import fs from 'fs-extra'
 import { type GhExec, jobEnvironment, realGhExec, workflowJobs } from './github-settings.js'
 import type { CheckResult } from './types.js'
@@ -69,9 +70,8 @@ export async function collectSecretUses(dir: string): Promise<SecretUse[]> {
 	const uses: SecretUse[] = []
 	const wfDir = path.join(dir, '.github', 'workflows')
 	try {
-		const files = (await fs.pathExists(wfDir)) ? (await fs.readdir(wfDir)).sort() : []
+		const files = (await fs.pathExists(wfDir)) ? await listWorkflows(wfDir) : []
 		for (const f of files) {
-			if (!/\.ya?ml$/.test(f)) continue
 			const content = await fs.readFile(path.join(wfDir, f), 'utf-8')
 			for (const [job, body] of workflowJobs(content)) {
 				uses.push(...usesIn(body, f, job, jobEnvironment(withoutComments(body))))

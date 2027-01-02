@@ -11,6 +11,7 @@
  * language-shaped (CI steps, recorded tool choices), so each module ships its
  * own — see src/base/ci.ts for the shell they share.
  */
+import { listWorkflows } from './workflows.js'
 import path from 'node:path'
 import chalk from 'chalk'
 import { pinActions } from './action-pins.js'
@@ -310,8 +311,7 @@ export const BASE_FIXERS: Fixer[] = [
 			const workflowsDir = path.join(root, '.github', 'workflows')
 			if (!(await fs.pathExists(workflowsDir))) return { filesWritten: [] }
 			const filesWritten: string[] = []
-			for (const name of (await fs.readdir(workflowsDir)).sort()) {
-				if (!/\.ya?ml$/.test(name)) continue
+			for (const name of await listWorkflows(workflowsDir)) {
 				const file = path.join(workflowsDir, name)
 				const workflow = await fs.readFile(file, 'utf-8')
 				const pinned = pinActions(workflow)

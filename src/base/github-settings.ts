@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { listWorkflows, scanWorkflows } from './workflows.js'
 import { glob } from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -387,7 +388,7 @@ export async function opensReleasePr(target: string, changesets?: boolean): Prom
 	const workflowsDir = path.join((await gitRoot(target)) ?? target, '.github', 'workflows')
 	let files: string[]
 	try {
-		files = (await fs.readdir(workflowsDir)).filter((f) => /\.ya?ml$/.test(f))
+		files = await listWorkflows(workflowsDir)
 	} catch {
 		return false
 	}
@@ -549,13 +550,15 @@ async function requiredContextDeltas(
  */
 async function workflowCheckNames(dir: string): Promise<Set<string> | null> {
 	const workflowsDir = path.join(dir, '.github', 'workflows')
-	let files: string[]
+	let scan: Awaited<ReturnType<typeof scanWorkflows>>
 	try {
-		files = (await fs.readdir(workflowsDir)).filter((f) => /\.ya?ml$/.test(f))
+		scan = await scanWorkflows(workflowsDir)
 	} catch {
 		return null
 	}
-	if (files.length === 0) return null
+	// A workflow it may not read could be the one that reports a check.
+	const { files, unreadable } = scan
+	if (files.length === 0 || unreadable.some((e) => e.kind === 'permission denied')) return null
 	const names = new Set<string>()
 	for (const file of files) {
 		const yaml = await fs.readFile(path.join(workflowsDir, file), 'utf-8')
@@ -813,8 +816,7 @@ async function codeqlEnabled(gh: GhExec, nwo: string, dir: string): Promise<bool
 	const workflowsDir = path.join(dir, '.github', 'workflows')
 	if (await fs.pathExists(workflowsDir)) {
 		try {
-			for (const f of await fs.readdir(workflowsDir)) {
-				if (!/\.ya?ml$/.test(f)) continue
+			for (const f of await listWorkflows(workflowsDir)) {
 				const content = await fs.readFile(path.join(workflowsDir, f), 'utf-8')
 				if (/github\/codeql-action/.test(content)) return true
 			}

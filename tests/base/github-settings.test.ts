@@ -1059,6 +1059,20 @@ describe('checkGitHubSettings — drift', () => {
 		expect(bp?.detail).not.toMatch(/produces: [^;]*(typecheck|codecov)/)
 	})
 
+	// Root reads a 000 file, so this says nothing there.
+	it.skipIf(process.getuid?.() === 0 || process.platform === 'win32')(
+		'calls no check orphaned past a workflow it may not read (#1245)',
+		async () => {
+			const dir = gitRepo()
+			const workflows = join(dir, '.github/workflows')
+			fs.outputFileSync(join(workflows, 'ci.yml'), 'jobs:\n  ci:\n    runs-on: ubuntu-latest\n')
+			fs.writeFileSync(join(workflows, 'build.yml'), 'jobs:\n  build:\n', { mode: 0o000 })
+			const protection = requiring(['ci', 'build'])
+			const bp = byName(await checkGitHubSettings(dir, fakeGh({ protection })), 'Branch protection')
+			expect(bp?.detail).not.toContain('no CI job produces')
+		}
+	)
+
 	it('reads the required checks from the branch endpoint without admin (#816)', async () => {
 		// A non-admin token gets a 404 on /protection even when the branch is protected.
 		const exec = fakeGh({

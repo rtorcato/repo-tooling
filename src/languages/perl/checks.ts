@@ -16,6 +16,7 @@
  *   distribution's metadata, and CI derives its matrix from that. A root file
  *   would be a second place to keep in sync.
  */
+import { listWorkflows } from '../../base/workflows.js'
 import path from 'node:path'
 import fs from 'fs-extra'
 import { type FileCheck, type GitHooksProfile, checkFile } from '../../base/checks.js'
@@ -121,9 +122,7 @@ async function ciFiles(dir: string): Promise<string[]> {
 	const candidates: string[] = ['.gitlab-ci.yml', '.gitlab-ci.yaml']
 	const workflowsDir = path.join(dir, '.github', 'workflows')
 	if (await fs.pathExists(workflowsDir)) {
-		const files = (await fs.readdir(workflowsDir)).filter(
-			(f) => f.endsWith('.yml') || f.endsWith('.yaml')
-		)
+		const files = await listWorkflows(workflowsDir)
 		candidates.unshift(...files.map((f) => path.join('.github', 'workflows', f)))
 	}
 	return candidates

@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { isReadableFile, listWorkflows } from './workflows.js'
 import fs from 'fs-extra'
 import { besideManifests, dependabotEcosystemFor } from '../cli/generators/security.js'
 
@@ -46,11 +47,10 @@ export async function findCodeQLWorkflow(
 	const workflowsDir = path.join(dir, '.github', 'workflows')
 	for (const candidate of ['codeql.yml', 'codeql.yaml']) {
 		const file = path.join(workflowsDir, candidate)
-		if (await fs.pathExists(file)) return { file, content: await fs.readFile(file, 'utf-8') }
+		if (await isReadableFile(file)) return { file, content: await fs.readFile(file, 'utf-8') }
 	}
-	const names = await fs.readdir(workflowsDir).catch(() => [] as string[])
-	for (const name of names.sort()) {
-		if (!(name.endsWith('.yml') || name.endsWith('.yaml'))) continue
+	const names = await listWorkflows(workflowsDir).catch(() => [] as string[])
+	for (const name of names) {
 		const file = path.join(workflowsDir, name)
 		const content = await fs.readFile(file, 'utf-8')
 		if (/github\/codeql-action/.test(content)) return { file, content }

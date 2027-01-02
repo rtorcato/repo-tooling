@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { scanWorkflows } from './workflows.js'
 import chalk from 'chalk'
 import fs from 'fs-extra'
 import { FixerAbort } from './fixers.js'
@@ -83,16 +84,19 @@ const hasMilestoneTrigger = (yaml: string) =>
 			.join('\n')
 	)
 
-/** The first workflow that runs on a milestone event, so closing one may publish; null if none. */
-export async function milestoneReleaseWorkflow(dir: string): Promise<string | null> {
+/**
+ * The first workflow that runs on a milestone event, so closing one may publish;
+ * null if none, `undefined` if none was found but one may not be read.
+ */
+export async function milestoneReleaseWorkflow(dir: string): Promise<string | null | undefined> {
 	const wfDir = path.join(dir, '.github', 'workflows')
-	const files = (await fs.pathExists(wfDir)) ? (await fs.readdir(wfDir)).sort() : []
+	if (!(await fs.pathExists(wfDir))) return null
+	const { files, unreadable } = await scanWorkflows(wfDir)
 	for (const f of files) {
-		if (!/\.ya?ml$/.test(f)) continue
 		if (hasMilestoneTrigger(await fs.readFile(path.join(wfDir, f), 'utf8')))
 			return `.github/workflows/${f}`
 	}
-	return null
+	return unreadable.some((e) => e.kind === 'permission denied') ? undefined : null
 }
 
 /**
@@ -254,7 +258,7 @@ export async function checkMilestones(dir: string, exec?: GhExec): Promise<Check
 	// not drift (#833).
 	const releaseWorkflow = complete.length ? await milestoneReleaseWorkflow(dir) : null
 	const deltas: string[] = []
-	if (complete.length && !releaseWorkflow)
+	if (complete.length && releaseWorkflow === null)
 		deltas.push(`100% complete but still open: ${titles(complete)}`)
 	if (empty.length) deltas.push(`no issues, so a permanent 0%: ${titles(empty)}`)
 	// An unreadable issue list only costs the one warning that needs it.
@@ -314,9 +318,14 @@ export async function closeCompletedMilestones(dir: string, exec?: GhExec): Prom
 	}
 
 	const { complete, empty } = classify(milestones)
-	const releaseWorkflow = complete.length
-		? ((await milestoneReleaseWorkflow(dir)) ?? (await defaultBranchMilestoneWorkflow(gh)))
-		: null
+	let releaseWorkflow = complete.length ? await milestoneReleaseWorkflow(dir) : null
+	if (releaseWorkflow === undefined)
+		throw new FixerAbort(
+			'milestone-close-unverified',
+			`refusing to close ${titles(complete)} — a file in .github/workflows can't be read, so cannot rule out that closing publishes a release`,
+			'make every workflow readable and re-run, or close the milestone on GitHub yourself'
+		)
+	if (complete.length) releaseWorkflow ??= await defaultBranchMilestoneWorkflow(gh)
 	if (releaseWorkflow === undefined)
 		throw new FixerAbort(
 			'milestone-close-unverified',
