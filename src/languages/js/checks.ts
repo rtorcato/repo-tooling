@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { isReadableFile, listWorkflows } from '../../base/workflows.js'
 import fs from 'fs-extra'
 import type { BadgeAudience, FileCheck, GitHooksProfile } from '../../base/checks.js'
 import { checkFile, hookHasUncommented } from '../../base/checks.js'
@@ -570,9 +571,7 @@ async function workflowNodeMajors(dir: string): Promise<NodeSignal[]> {
 	if (!(await fs.pathExists(workflowsDir))) return []
 	let files: string[]
 	try {
-		files = (await fs.readdir(workflowsDir)).filter(
-			(f) => f.endsWith('.yml') || f.endsWith('.yaml')
-		)
+		files = await listWorkflows(workflowsDir)
 	} catch {
 		return []
 	}
@@ -674,7 +673,7 @@ export async function checkNodeTestMatrix(dir: string, pkg: Pkg | null): Promise
 	const check = 'Node test matrix'
 	const floor = enginesFloorMajor(pkg)
 	const ciPath = path.join(dir, '.github', 'workflows', 'ci.yml')
-	if (floor === null || !(await fs.pathExists(ciPath))) {
+	if (floor === null || !(await isReadableFile(ciPath))) {
 		return { check, status: 'ok', detail: 'no engines.node floor or ci.yml to compare' }
 	}
 	const want = nodeMatrix(floor)

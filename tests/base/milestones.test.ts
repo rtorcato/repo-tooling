@@ -363,6 +363,22 @@ describe('milestoneReleaseWorkflow', () => {
 			await milestoneReleaseWorkflow(batchedRepo('on:\n  workflow_dispatch:\n  # milestone:\n'))
 		).toBeNull()
 	})
+
+	// Root reads a 000 file, so this says nothing there.
+	it.skipIf(process.getuid?.() === 0 || process.platform === 'win32')(
+		'cannot rule a trigger out past a workflow it may not read, and closes nothing (#1245)',
+		async () => {
+			const dir = batchedRepo()
+			fs.chmodSync(join(dir, '.github', 'workflows', 'release.yml'), 0o000)
+			const done = milestone({ open_issues: 0, closed_issues: 6 })
+			const exec = fakeGh([done])
+
+			expect(await milestoneReleaseWorkflow(dir)).toBeUndefined()
+			expect((await checkMilestones(dir, exec)).detail).not.toContain('still open')
+			await expect(closeCompletedMilestones(dir, exec)).rejects.toThrow("can't be read")
+			expect(exec).not.toHaveBeenCalledWith(expect.arrayContaining(['PATCH']))
+		}
+	)
 })
 
 describe('milestones fixer', () => {

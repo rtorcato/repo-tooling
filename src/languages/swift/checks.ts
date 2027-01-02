@@ -13,6 +13,7 @@
  *   package declares `// swift-tools-version:`, so a root file would be a third
  *   place to keep in sync.
  */
+import { listWorkflows } from '../../base/workflows.js'
 import path from 'node:path'
 import fs from 'fs-extra'
 import { type FileCheck, type GitHooksProfile, checkFile } from '../../base/checks.js'
@@ -284,9 +285,7 @@ export async function checkSwiftTests(dir: string): Promise<CheckResult> {
 	const candidates: string[] = ['.gitlab-ci.yml', '.gitlab-ci.yaml']
 	const workflowsDir = path.join(dir, '.github', 'workflows')
 	if (await fs.pathExists(workflowsDir)) {
-		const files = (await fs.readdir(workflowsDir)).filter(
-			(f) => f.endsWith('.yml') || f.endsWith('.yaml')
-		)
+		const files = await listWorkflows(workflowsDir)
 		candidates.unshift(...files.map((f) => path.join('.github', 'workflows', f)))
 	}
 	for (const candidate of candidates) {
@@ -326,9 +325,7 @@ export async function checkSwiftRelease(dir: string): Promise<CheckResult> {
 	const workflowsDir = path.join(dir, '.github', 'workflows')
 
 	if (await fs.pathExists(workflowsDir)) {
-		const files = (await fs.readdir(workflowsDir)).filter(
-			(f) => f.endsWith('.yml') || f.endsWith('.yaml')
-		)
+		const files = await listWorkflows(workflowsDir)
 		for (const file of files) {
 			const contents = await fs.readFile(path.join(workflowsDir, file), 'utf-8')
 			const triggers = contents.split(/^jobs:/m)[0] ?? ''

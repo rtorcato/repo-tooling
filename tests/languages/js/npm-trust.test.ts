@@ -338,3 +338,13 @@ it('versionAtLeast', () => {
 	expect(versionAtLeast('10.9.2', '11.5.1')).toBe(false)
 	expect(versionAtLeast('11.5.0', '11.5.1')).toBe(false)
 })
+
+describe('findNpmPublishJob beside a workflow it cannot read (#1245)', () => {
+	it('throws instead of reporting that nothing publishes', async () => {
+		const dir = newTmpDir()
+		fs.ensureDirSync(join(dir, '.github', 'workflows'))
+		fs.symlinkSync('nowhere', join(dir, '.github', 'workflows', 'release.yml'))
+
+		await expect(findNpmPublishJob(dir)).rejects.toThrow("can't be read")
+	})
+})

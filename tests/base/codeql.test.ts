@@ -8,6 +8,7 @@ import {
 	addCodeQLLanguages,
 	codeqlLanguagesFor,
 	declaredCodeQLLanguages,
+	findCodeQLWorkflow,
 	missingCodeQLLanguages,
 } from '../../src/base/codeql.js'
 import { useTmpDir } from '../helpers/tmp-dir.js'
@@ -180,5 +181,15 @@ describe('doctor and fix on a package.json + go.mod / Cargo.toml repo (#1142)', 
 		await fixCommand('codeql', { directory: dir, yes: true })
 		expect(await fs.readFile(file, 'utf-8')).toBe(blockMatrix)
 		expect(vi.mocked(console.error).mock.calls.flat().join('\n')).toContain('add go by hand')
+	})
+})
+
+describe('findCodeQLWorkflow beside a workflow it cannot read (#1245)', () => {
+	it('throws instead of inviting a second CodeQL workflow', async () => {
+		const dir = newTmpDir()
+		fs.ensureDirSync(join(dir, '.github', 'workflows'))
+		fs.symlinkSync('nowhere', join(dir, '.github', 'workflows', 'scan.yml'))
+
+		await expect(findCodeQLWorkflow(dir)).rejects.toThrow("can't be read")
 	})
 })

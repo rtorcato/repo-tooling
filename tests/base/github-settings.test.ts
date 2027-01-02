@@ -10,6 +10,7 @@ import {
 	checkGitHubSettings,
 	cutsRelease,
 	departuresFromStandard,
+	opensReleasePr,
 	type GhExec,
 	type GhResult,
 	jobEnvironment,
@@ -1058,6 +1059,20 @@ describe('checkGitHubSettings — drift', () => {
 		expect(bp?.detail).toContain('requires checks no CI job produces: build')
 		expect(bp?.detail).not.toMatch(/produces: [^;]*(typecheck|codecov)/)
 	})
+
+	// Root reads a 000 file, so this says nothing there.
+	it.skipIf(process.getuid?.() === 0 || process.platform === 'win32')(
+		'calls no check orphaned past a workflow it may not read (#1245)',
+		async () => {
+			const dir = gitRepo()
+			const workflows = join(dir, '.github/workflows')
+			fs.outputFileSync(join(workflows, 'ci.yml'), 'jobs:\n  ci:\n    runs-on: ubuntu-latest\n')
+			fs.writeFileSync(join(workflows, 'build.yml'), 'jobs:\n  build:\n', { mode: 0o000 })
+			const protection = requiring(['ci', 'build'])
+			const bp = byName(await checkGitHubSettings(dir, fakeGh({ protection })), 'Branch protection')
+			expect(bp?.detail).not.toContain('no CI job produces')
+		}
+	)
 
 	it('reads the required checks from the branch endpoint without admin (#816)', async () => {
 		// A non-admin token gets a 404 on /protection even when the branch is protected.
@@ -2475,5 +2490,69 @@ describe('actionsCanCreatePullRequests (#946)', () => {
 		expect(departuresFromStandard({ actionsCanCreatePullRequests: false }, true)).toEqual([
 			'actionsCanCreatePullRequests: false (standard: true)',
 		])
+	})
+})
+
+describe('a release workflow that cannot be read (#1245)', () => {
+	const ON = ok(
+		JSON.stringify({
+			default_workflow_permissions: 'write',
+			can_approve_pull_request_reviews: true,
+		})
+	)
+	const cases = [
+		['a broken symlink', (file: string) => fs.symlinkSync('nowhere', file), false],
+		[
+			'permission denied',
+			(file: string) => fs.writeFileSync(file, 'uses: changesets/action@v2', { mode: 0o000 }),
+			// Root reads a 000 file, so this says nothing there.
+			process.getuid?.() === 0 || process.platform === 'win32',
+		],
+	] as const
+
+	describe.each(cases)('%s', (_, make, skip) => {
+		const repo = () => {
+			const dir = gitRepoWithGate()
+			make(join(dir, '.github/workflows/release.yml'))
+			return dir
+		}
+
+		it.skipIf(skip)('is not read as "no Changesets release"', async () => {
+			expect(await opensReleasePr(repo())).toBeNull()
+			expect(await opensReleasePr(repo(), true)).toBe(true)
+		})
+
+		it.skipIf(skip)('is no drift, whatever GitHub has now', async () => {
+			const workflow = ok(
+				JSON.stringify({
+					default_workflow_permissions: 'read',
+					can_approve_pull_request_reviews: true,
+				})
+			)
+			const results = await checkGitHubSettings(repo(), fakeGh({ workflow }))
+			const row = byName(results, 'Workflow permissions')
+			expect(row?.status).toBe('ok')
+			expect(row?.detail).toContain("can't be read")
+		})
+
+		it.skipIf(skip)('fix sends back the live setting, never off', async () => {
+			vi.spyOn(console, 'error').mockImplementation(() => {})
+			const calls: string[][] = []
+			const fallback = fakeGh({ workflow: ON, protection: ok(COMPLIANT_PROTECTION) })
+			const exec: GhExec = vi.fn(async (args: string[], stdin?: string) => {
+				if (args.includes('-X')) {
+					calls.push(args)
+					return ok('')
+				}
+				return fallback(args, stdin)
+			})
+			await applyGithubSettings(repo(), exec)
+			const put = calls.find((a) => a.includes('repos/owner/repo/actions/permissions/workflow'))
+			expect(put).toContain('can_approve_pull_request_reviews=true')
+		})
+	})
+
+	it('departuresFromStandard leaves an unknown standard out', () => {
+		expect(departuresFromStandard({ actionsCanCreatePullRequests: true }, null)).toEqual([])
 	})
 })

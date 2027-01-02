@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { listWorkflows } from '../../base/workflows.js'
 import path from 'node:path'
 import fs from '../../base/safe-fs.js'
 import { detectPackageManagerIn, type PackageManager } from '../../base/package-manager.js'
@@ -249,9 +250,7 @@ export async function alignNodeVersion(targetDir: string): Promise<string[]> {
 
 	const workflowsDir = path.join(targetDir, '.github', 'workflows')
 	if (await fs.pathExists(workflowsDir)) {
-		const files = (await fs.readdir(workflowsDir)).filter(
-			(f) => f.endsWith('.yml') || f.endsWith('.yaml')
-		)
+		const files = await listWorkflows(workflowsDir)
 		for (const file of files) {
 			const p = path.join(workflowsDir, file)
 			const contents = await fs.readFile(p, 'utf-8')
@@ -336,8 +335,7 @@ export function packageManagerPinVersion(pm: PackageManager): string {
 export async function pnpmSetupNeedsVersion(targetDir: string): Promise<boolean> {
 	const dir = path.join(targetDir, '.github', 'workflows')
 	if (!(await fs.pathExists(dir))) return false
-	for (const f of await fs.readdir(dir)) {
-		if (!/\.ya?ml$/.test(f)) continue
+	for (const f of await listWorkflows(dir)) {
 		const lines = (await fs.readFile(path.join(dir, f), 'utf-8')).split('\n')
 		const at = (i: number) => lines[i] ?? ''
 		for (let i = 0; i < lines.length; i++) {

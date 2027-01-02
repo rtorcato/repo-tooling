@@ -1,4 +1,6 @@
 import path from 'node:path'
+import { FixerAbort } from './fixer-abort.js'
+import { isReadableFile, scanWorkflows } from './workflows.js'
 import fs from 'fs-extra'
 import { besideManifests, dependabotEcosystemFor } from '../cli/generators/security.js'
 
@@ -46,15 +48,24 @@ export async function findCodeQLWorkflow(
 	const workflowsDir = path.join(dir, '.github', 'workflows')
 	for (const candidate of ['codeql.yml', 'codeql.yaml']) {
 		const file = path.join(workflowsDir, candidate)
-		if (await fs.pathExists(file)) return { file, content: await fs.readFile(file, 'utf-8') }
+		if (await isReadableFile(file)) return { file, content: await fs.readFile(file, 'utf-8') }
 	}
-	const names = await fs.readdir(workflowsDir).catch(() => [] as string[])
-	for (const name of names.sort()) {
-		if (!(name.endsWith('.yml') || name.endsWith('.yaml'))) continue
+	const { files, hidden } = await scanWorkflows(workflowsDir).catch(() => ({
+		files: [] as string[],
+		hidden: false,
+	}))
+	for (const name of files) {
 		const file = path.join(workflowsDir, name)
 		const content = await fs.readFile(file, 'utf-8')
 		if (/github\/codeql-action/.test(content)) return { file, content }
 	}
+	// Not "none": `fix codeql` would add a second workflow beside an unread one.
+	if (hidden)
+		throw new FixerAbort(
+			'workflow-unreadable',
+			"a file in .github/workflows can't be read, so cannot tell whether one already runs CodeQL",
+			'Make every workflow readable, then re-run'
+		)
 	return null
 }
 

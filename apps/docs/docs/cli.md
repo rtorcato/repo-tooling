@@ -144,7 +144,7 @@ Some checks read live GitHub state over `gh`: branch protection, merge and secur
 | Repo baseline | `package.json`, `EditorConfig`, `VS Code extensions` (`.vscode/extensions.json`), `Git identity` (`user.email` is a real address), `Git author history`, `Community health` (`CONTRIBUTING.md`, `SECURITY.md`), `Declared exceptions` (`rules.exceptions` in `.repo-tooling.json`) |
 | Tooling presets | TypeScript, Biome, ESLint, Prettier, Oxlint, Vitest, Commitlint |
 | Automation | `Git hooks`, `Pre-push hook`, `lint-staged`, `verify script`, semantic-release, knip |
-| CI / supply chain | `GitHub Actions`, `Release token` (semantic-release needs `RELEASE_TOKEN`, with `GITHUB_TOKEN` as fallback), `npm OIDC publish`, `npm trusted publisher`, `CI token permissions`, Dependabot, CodeQL, `Action pins` (JS, Swift, Go and Rust), `Reusable workflow pins`, `GitLab CI` |
+| CI / supply chain | `GitHub Actions`, `Release token` (semantic-release needs `RELEASE_TOKEN`, with `GITHUB_TOKEN` as fallback), `npm OIDC publish`, `npm trusted publisher`, `CI token permissions`, Dependabot, CodeQL, `Action pins` (JS, Swift, Go and Rust), `Reusable workflow pins`, `Workflow files`, `GitLab CI` |
 | Build / docs | TypeDoc, `size-limit`, `Tree-shake check` |
 | Ecosystem | Bun runtime, Turborepo / Nx, Tailwind / PostCSS |
 | GitHub (live, over `gh`) | `Branch protection`, `Merge settings`, `Workflow permissions`, `Code-scanning gate`, `Security updates`, `Release gate`, `Release environment`, `Release secrets`, `Release reviewers`, `Repository secrets`, `Milestones`, `Repository metadata` |
@@ -152,6 +152,10 @@ Some checks read live GitHub state over `gh`: branch protection, merge and secur
 ### CI token permissions
 
 **CI token permissions** fails when a generated `ci.yml` has no top-level `permissions:` block, so its jobs run with the repo's default `GITHUB_TOKEN`, which may be read/write. It only looks at a workflow with the generated `check-skip` job, and is `ok` when every job sets its own `permissions:`. `fix ci-permissions` adds `permissions: contents: read` above `jobs:` and leaves the jobs alone. A job that writes needs its own `permissions:`; the fixer refuses when a job without one publishes, runs `git push` (with or without options such as `-C <dir>`) or reads the token, and when a workflow-level `env:` passes the token to every job. It can't see every write (a third-party action, say), so check your own jobs.
+
+### Workflow files
+
+**Workflow files** appears only when an entry in `.github/workflows/` named `*.yml` or `*.yaml` can't be read: a directory, a broken symlink, or a file without read permission. It is `drift`, and names each one. The other checks skip those entries, so fix this first. A broken symlink or a file without read permission may hold any workflow, so while one is there nothing is treated as absent: `fix milestones` refuses to close a milestone, `fix codeql` won't add a second workflow, and `fix github-settings` leaves "Allow GitHub Actions to create and approve pull requests" as it is unless a readable workflow or `rules.github` settles it.
 
 ### Action pins
 

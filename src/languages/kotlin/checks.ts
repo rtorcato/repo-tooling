@@ -8,6 +8,7 @@
  * Gradle build files are programs, so these checks read their text rather than
  * evaluating them — `doctor` never runs code from the repo it audits.
  */
+import { listWorkflows } from '../../base/workflows.js'
 import path from 'node:path'
 import fs from 'fs-extra'
 import type { CheckResult } from '../../base/types.js'
@@ -185,9 +186,7 @@ export async function checkGradleCI(dir: string): Promise<CheckResult> {
 	const hint =
 		'Run `npx @rtorcato/repo-tooling fix kotlin-ci --diff` to review the standard workflow'
 	const workflowsDir = path.join(dir, '.github', 'workflows')
-	const files = (await fs.readdir(workflowsDir).catch(() => [] as string[])).filter((f) =>
-		/\.ya?ml$/.test(f)
-	)
+	const files = await listWorkflows(workflowsDir).catch(() => [] as string[])
 	let gaps: string[] | null = null
 	for (const file of files) {
 		const contents = (await fs.readFile(path.join(workflowsDir, file), 'utf-8')).replace(
