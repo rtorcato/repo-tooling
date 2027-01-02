@@ -54,6 +54,13 @@ The preset expects these in your `devDependencies` (added automatically by
 - `@rollup/plugin-typescript`
 - `tslib`
 
+Rollup 4 and 5 both work. Rollup 5 needs Node 22.22+ and
+`@rollup/plugin-typescript` 12.4+. New scaffolds stay on Rollup 4.
+
+The preset does not work with TypeScript 7 yet: `@rollup/plugin-typescript`
+[doesn't support it](https://github.com/rollup/plugins/issues/2016). Use
+TypeScript 5.9, which new scaffolds get.
+
 ## API
 
 ### `getConfig(options?)`
