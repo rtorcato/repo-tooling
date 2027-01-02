@@ -91,12 +91,12 @@ const hasMilestoneTrigger = (yaml: string) =>
 export async function milestoneReleaseWorkflow(dir: string): Promise<string | null | undefined> {
 	const wfDir = path.join(dir, '.github', 'workflows')
 	if (!(await fs.pathExists(wfDir))) return null
-	const { files, unreadable } = await scanWorkflows(wfDir)
+	const { files, hidden } = await scanWorkflows(wfDir)
 	for (const f of files) {
 		if (hasMilestoneTrigger(await fs.readFile(path.join(wfDir, f), 'utf8')))
 			return `.github/workflows/${f}`
 	}
-	return unreadable.some((e) => e.kind === 'permission denied') ? undefined : null
+	return hidden ? undefined : null
 }
 
 /**

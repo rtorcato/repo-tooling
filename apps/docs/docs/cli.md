@@ -155,7 +155,7 @@ Some checks read live GitHub state over `gh`: branch protection, merge and secur
 
 ### Workflow files
 
-**Workflow files** appears only when an entry in `.github/workflows/` named `*.yml` or `*.yaml` can't be read: a directory, a broken symlink, or a file without read permission. It is `drift`, and names each one. The other checks skip those entries, so fix this first. `fix milestones` refuses to close a milestone while a workflow can't be read for lack of permission.
+**Workflow files** appears only when an entry in `.github/workflows/` named `*.yml` or `*.yaml` can't be read: a directory, a broken symlink, or a file without read permission. It is `drift`, and names each one. The other checks skip those entries, so fix this first. A broken symlink or a file without read permission may hold any workflow, so while one is there nothing is treated as absent: `fix milestones` refuses to close a milestone, `fix codeql` won't add a second workflow, and `fix github-settings` leaves "Allow GitHub Actions to create and approve pull requests" as it is unless a readable workflow or `rules.github` settles it.
 
 ### Action pins
 

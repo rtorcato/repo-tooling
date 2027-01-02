@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { checkWorkflowEntries, listWorkflows } from '../../base/workflows.js'
+import { checkWorkflowEntries, scanWorkflows } from '../../base/workflows.js'
 import chalk from 'chalk'
 import fs from 'fs-extra'
 import {
@@ -222,7 +222,8 @@ async function checkReleaseToken(target: string, offline?: boolean): Promise<Che
 		return { check: 'Release token', status: 'optional-missing', detail: 'no .github/workflows/' }
 	}
 	try {
-		for (const f of await listWorkflows(workflowsDir)) {
+		const { files, hidden } = await scanWorkflows(workflowsDir)
+		for (const f of files) {
 			const content = await fs.readFile(path.join(workflowsDir, f), 'utf-8')
 			// A comment runs nothing: this repo's docs.yml only *mentions*
 			// semantic-release, and sorts ahead of release.yml (#753).
@@ -292,7 +293,7 @@ async function checkReleaseToken(target: string, offline?: boolean): Promise<Che
 		return {
 			check: 'Release token',
 			status: 'optional-missing',
-			detail: 'no semantic-release workflow found',
+			detail: hidden ? 'unable to read .github/workflows/' : 'no semantic-release workflow found',
 		}
 	} catch {
 		return {

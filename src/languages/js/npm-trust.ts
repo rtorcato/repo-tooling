@@ -6,7 +6,7 @@
  * reject seam as `GhExec`, so tests never touch the registry and a network or
  * auth failure degrades to "couldn't check" rather than a failed doctor run.
  */
-import { listWorkflows } from '../../base/workflows.js'
+import { scanWorkflows } from '../../base/workflows.js'
 import { execFile } from 'node:child_process'
 import path from 'node:path'
 import chalk from 'chalk'
@@ -80,7 +80,7 @@ const uncommented = (s: string) =>
 
 /**
  * The first workflow job that publishes to npm, or null. Throws when the
- * directory can't be read. A package dir with no workflows of its own (`-d
+ * directory, or a workflow that might hold the job, can't be read. A package dir with no workflows of its own (`-d
  * packages/x`) reads the git root's (#811).
  */
 export async function findNpmPublishJob(dir: string): Promise<NpmPublishJob | null> {
@@ -91,13 +91,15 @@ export async function findNpmPublishJob(dir: string): Promise<NpmPublishJob | nu
 		workflowsDir = path.join(root, '.github', 'workflows')
 		if (!(await fs.pathExists(workflowsDir))) return null
 	}
-	for (const file of await listWorkflows(workflowsDir)) {
+	const { files, hidden } = await scanWorkflows(workflowsDir)
+	for (const file of files) {
 		const content = await fs.readFile(path.join(workflowsDir, file), 'utf-8')
 		if (!publishes(uncommented(content))) continue
 		const jobs = [...workflowJobs(content).values()].map(uncommented)
 		const body = jobs.find((b) => publishes(b)) ?? uncommented(content)
 		return { file, body, content, environment: jobEnvironment(body) }
 	}
+	if (hidden) throw new Error("a file in .github/workflows can't be read")
 	return null
 }
 

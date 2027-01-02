@@ -526,8 +526,12 @@ export async function checkCodeQL(dir: string, languages: readonly string[]): Pr
 	let found: Awaited<ReturnType<typeof findCodeQLWorkflow>> = null
 	try {
 		found = await findCodeQLWorkflow(dir)
-	} catch {
-		// fall through to optional-missing
+	} catch (error) {
+		return {
+			check: 'CodeQL',
+			status: 'optional-missing',
+			detail: error instanceof Error ? error.message : 'unable to read .github/workflows/',
+		}
 	}
 	if (found) {
 		const file = path.basename(found.file)

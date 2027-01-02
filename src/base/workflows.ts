@@ -33,12 +33,13 @@ export async function isReadableFile(file: string): Promise<boolean> {
 
 /**
  * The `.yml` / `.yaml` entries of a workflows directory, sorted: `files` can be
- * read, `unreadable` can't. Throws like `readdir` when the directory itself can't
- * be listed.
+ * read, `unreadable` can't. `hidden` means one of those may hold a workflow (no
+ * permission, or a link to somewhere else), so what `files` lacks is unknown, not
+ * absent. Throws like `readdir` when the directory itself can't be listed.
  */
 export async function scanWorkflows(
 	workflowsDir: string
-): Promise<{ files: string[]; unreadable: { name: string; kind: Entry }[] }> {
+): Promise<{ files: string[]; unreadable: { name: string; kind: Entry }[]; hidden: boolean }> {
 	const names = (await fs.readdir(workflowsDir)).filter((f) => /\.ya?ml$/.test(f)).sort()
 	const entries = await Promise.all(
 		names.map(async (name) => ({ name, kind: await entryKind(path.join(workflowsDir, name)) }))
@@ -46,6 +47,7 @@ export async function scanWorkflows(
 	return {
 		files: entries.filter((e) => e.kind === 'file').map((e) => e.name),
 		unreadable: entries.filter((e) => e.kind !== 'file'),
+		hidden: entries.some((e) => e.kind === 'permission denied' || e.kind === 'broken link'),
 	}
 }
 

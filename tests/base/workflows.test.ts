@@ -58,6 +58,7 @@ describe('scanWorkflows', () => {
 				{ name: 'b.yaml', kind: 'broken link' },
 				{ name: 'c.yml', kind: 'broken link' },
 			],
+			hidden: true,
 		})
 		expect(await isReadableFile(join(workflows, 'missing.yml'))).toBe(false)
 	})

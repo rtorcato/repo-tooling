@@ -357,7 +357,10 @@ const STANDARD_TOGGLES = {
  * stops doctor flagging it, so `--snapshot` names these rather than quietly
  * freezing a weakened repo as its stated rules.
  */
-export function departuresFromStandard(rules: GithubRules, releasePr = false): string[] {
+export function departuresFromStandard(
+	rules: GithubRules,
+	releasePr: boolean | null = false
+): string[] {
 	const out: string[] = []
 	const missing = GITHUB_STANDARD.requiredContexts.filter((c) => !rules.requiredChecks?.includes(c))
 	if (rules.requiredChecks && missing.length)
@@ -371,7 +374,7 @@ export function departuresFromStandard(rules: GithubRules, releasePr = false): s
 			out.push(`${field}: ${value} (standard: ${standard})`)
 	}
 	const prs = rules.actionsCanCreatePullRequests
-	if (prs !== undefined && prs !== releasePr)
+	if (releasePr !== null && prs !== undefined && prs !== releasePr)
 		out.push(`actionsCanCreatePullRequests: ${prs} (standard: ${releasePr})`)
 	return out
 }
@@ -381,25 +384,30 @@ export function departuresFromStandard(rules: GithubRules, releasePr = false): s
  * releases with Changesets, since `changesets/action` opens the Version
  * Packages PR from a workflow and GitHub refuses it with the setting off.
  * `changesets` is the lockfile's `config.changesets`; a workflow using the
- * action counts too.
+ * action counts too. Null when no readable workflow uses it but one that can't
+ * be read might: a guess of "off" would turn off a setting the release needs.
  */
-export async function opensReleasePr(target: string, changesets?: boolean): Promise<boolean> {
+export async function opensReleasePr(
+	target: string,
+	changesets?: boolean
+): Promise<boolean | null> {
 	if (changesets) return true
 	const workflowsDir = path.join((await gitRoot(target)) ?? target, '.github', 'workflows')
-	let files: string[]
+	let scan: Awaited<ReturnType<typeof scanWorkflows>>
 	try {
-		files = await listWorkflows(workflowsDir)
-	} catch {
-		return false
+		scan = await scanWorkflows(workflowsDir)
+	} catch (error) {
+		const { code } = error as NodeJS.ErrnoException
+		return code === 'ENOENT' || code === 'ENOTDIR' ? false : null
 	}
-	for (const f of files)
+	for (const f of scan.files)
 		if (
 			/changesets\/action/.test(
 				withoutComments(await fs.readFile(path.join(workflowsDir, f), 'utf-8'))
 			)
 		)
 			return true
-	return false
+	return scan.hidden ? null : false
 }
 
 export function probeFailureReason(probe: GhResult): string {
@@ -557,8 +565,8 @@ async function workflowCheckNames(dir: string): Promise<Set<string> | null> {
 		return null
 	}
 	// A workflow it may not read could be the one that reports a check.
-	const { files, unreadable } = scan
-	if (files.length === 0 || unreadable.some((e) => e.kind === 'permission denied')) return null
+	const { files, hidden } = scan
+	if (files.length === 0 || hidden) return null
 	const names = new Set<string>()
 	for (const file of files) {
 		const yaml = await fs.readFile(path.join(workflowsDir, file), 'utf-8')
@@ -671,14 +679,16 @@ async function checkWorkflowPermissions(
 	exec: GhExec,
 	nwo: string,
 	rules: GithubRules,
-	releasePr: boolean
+	releasePr: boolean | null
 ): Promise<CheckResult> {
 	const check = 'Workflow permissions'
 	const read = await readWorkflowPermissions(exec, nwo)
 	if ('skip' in read) return skip(check, read.skip)
 	const { p } = read
 	const declared = rules.actionsCanCreatePullRequests
-	const want = declared ?? releasePr
+	// Unknown standard: whatever GitHub has now is not drift.
+	const want = declared ?? releasePr ?? p.can_approve_pull_request_reviews === true
+	const unknown = declared === undefined && releasePr === null
 	const why =
 		declared !== undefined
 			? declaredBy('actionsCanCreatePullRequests', declared)
@@ -700,9 +710,11 @@ async function checkWorkflowPermissions(
 	return {
 		check,
 		status: 'ok',
-		detail: want
-			? `read-only default, workflows can create PRs${declared === undefined ? ' (Changesets)' : ' per rules.github'}`
-			: 'read-only default, no workflow PR approvals',
+		detail: unknown
+			? "read-only default; workflow PR approvals not checked, since a file in .github/workflows can't be read"
+			: want
+				? `read-only default, workflows can create PRs${declared === undefined ? ' (Changesets)' : ' per rules.github'}`
+				: 'read-only default, no workflow PR approvals',
 	}
 }
 
@@ -2296,11 +2308,18 @@ export async function applyGithubSettings(
 	// (no admin) reports `ok` → treated as "nothing to apply", never a failed PUT.
 	const bp = await checkBranchProtection(gh, info.nwo, info.branch, dir, rules)
 	// The PUT writes the resolved value, so a Changesets repo keeps PR creation on (#946).
-	rules = {
-		...rules,
-		actionsCanCreatePullRequests:
-			rules.actionsCanCreatePullRequests ?? (await opensReleasePr(dir, changesets)),
+	let prs = rules.actionsCanCreatePullRequests ?? (await opensReleasePr(dir, changesets))
+	if (prs === null) {
+		// Unknown: send back what GitHub has now, so the PUT can't flip it (#1245).
+		console.error(
+			chalk.yellow(
+				"   keeping the Actions pull-request setting — a file in .github/workflows can't be read"
+			)
+		)
+		const live = await readWorkflowPermissions(gh, info.nwo)
+		prs = 'p' in live ? live.p.can_approve_pull_request_reviews === true : null
 	}
+	rules = { ...rules, actionsCanCreatePullRequests: prs ?? undefined }
 	const wp = await checkWorkflowPermissions(gh, info.nwo, rules, false)
 	const sec = await readSecurityUpdates(gh, info.nwo)
 	const protection = bp.status === 'optional-missing' || bp.status === 'drift'
@@ -2310,10 +2329,21 @@ export async function applyGithubSettings(
 		(c) => !produced?.has(c)
 	)
 	// Refuse rather than skip quietly: a silent skip exits 0 and reads as success (#1007).
+	const checks = unreported.map((c) => `\`${c}\``).join(', ')
+	const workflowsDir = path.join(dir, '.github', 'workflows')
+	if (protection && unreported.length > 0 && !produced) {
+		const scan = await scanWorkflows(workflowsDir).catch(() => null)
+		if (scan?.hidden)
+			throw new FixerAbort(
+				'unproduced-required-check',
+				`a file in .github/workflows can't be read, so the required checks can't be verified against the workflows. Nothing was changed.`,
+				'Make every workflow readable, then re-run'
+			)
+	}
 	if (protection && unreported.length > 0)
 		throw new FixerAbort(
 			'unproduced-required-check',
-			`no CI job reports ${unreported.map((c) => `\`${c}\``).join(', ')}, so requiring it would leave every PR blocked on a check that never runs. Nothing was changed.`,
+			`no CI job reports ${checks}, so requiring it would leave every PR blocked on a check that never runs. Nothing was changed.`,
 			'Scaffold the `ci` gate job with `fix github-actions` and merge it, or declare the checks your workflows do report in `rules.github.requiredChecks`, then re-run'
 		)
 	const commands = buildGhApplyCommands({
@@ -2321,7 +2351,7 @@ export async function applyGithubSettings(
 		branch: info.branch,
 		merge: checkMergeSettings(info, rules).status === 'drift',
 		protection,
-		workflow: wp.status === 'drift',
+		workflow: prs !== null && wp.status === 'drift',
 		alerts: !('skip' in sec) && sec.alerts !== (rules.vulnerabilityAlerts ?? true),
 		securityFixes:
 			!('skip' in sec) && sec.fixes !== (withDerivedDefaults(rules).automatedSecurityFixes ?? true),
